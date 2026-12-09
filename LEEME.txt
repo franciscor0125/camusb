@@ -1,0 +1,9 @@
+1) Crea un repo en GitHub (privado sirve) y sube TODO el contenido de esta carpeta.
+2) Pestaña Actions -> build -> Run workflow. Al terminar, descarga el artefacto CamUSB-ipa.
+3) Instala CamUSB.ipa con Sideloadly (Apple ID gratis; caduca a los 7 dias).
+4) En la PC, con el iPhone conectado y la app iniciada:  iproxy 5000:5000
+   (iproxy.exe viene en las builds de libimobiledevice para Windows)
+5) OBS -> Fuente multimedia -> desmarca Archivo local
+   Entrada: tcp://127.0.0.1:5000   Formato de entrada: h264
+   Bufer de red: lo minimo.
+Codigo sin compilar ni probar: pueden salir errores de compilacion que se corrigen con el log.

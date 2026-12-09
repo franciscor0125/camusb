@@ -1,0 +1,18 @@
+name: CamUSB
+options:
+  bundleIdPrefix: com.tuusuario
+targets:
+  CamUSB:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources: [Sources]
+    info:
+      path: Sources/Info.plist
+      properties:
+        NSCameraUsageDescription: "Para enviar el video a OBS por USB"
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tuusuario.camusb
+        SWIFT_VERSION: "5.0"
