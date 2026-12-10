@@ -1,6 +1,7 @@
 import AVFoundation
 import VideoToolbox
 import Network
+import UIKit
 
 // =====================================================================
 // CameraStreamer.swift  (FASE 1)
@@ -14,16 +15,13 @@ import Network
 /// Estados que muestra la píldora de arriba
 enum EstadoConexion { case detenido, esperando, envivo, sinPermiso, errorRed }
 
-/// Formato del video que se envía a la PC
-enum FormatoVideo {
-    case horizontal, vertical
-    var orientacion: AVCaptureVideoOrientation { self == .horizontal ? .landscapeRight : .portrait }
-}
-
-/// Un lente disponible en el teléfono (lo que se ve como botón 0.5× / 1× / ...)
+/// Un "lente" de los botones (0.5× / 1× / 2× / Frontal).
+/// Ojo: el 2× no es otra cámara, es el lente principal con zoom 2 (recorte del sensor).
 struct Lente: Identifiable, Equatable {
-    let id: String        // identificador único de la cámara
+    let id: String        // identificador único del botón
     let etiqueta: String  // texto del botón
+    let deviceID: String  // cámara física que usa
+    let zoom: CGFloat     // zoom que se aplica a esa cámara
 }
 
 final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
@@ -34,7 +32,7 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
     @Published var lenteActual: String = ""
     @Published var flashEncendido = false
     @Published var flashDisponible = false
-    @Published var formato: FormatoVideo = .horizontal
+    @Published var orientacion: AVCaptureVideoOrientation = .landscapeRight   // se actualiza sola con el sensor
 
     /// true mientras el servidor está abierto (esperando o con la PC conectada)
     var transmitiendo: Bool { estado == .esperando || estado == .envivo }
@@ -46,6 +44,8 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
     private var entrada: AVCaptureDeviceInput?
     private var dispositivo: AVCaptureDevice?
     private var dispositivos: [String: AVCaptureDevice] = [:]
+    private var catalogo: [String: Lente] = [:]     // botón (id) → lente
+    private var observandoOrientacion = false
     private var orientacionSalida: AVCaptureVideoOrientation = .landscapeRight
 
     // ---------- Red y codificador (igual que antes) ----------
@@ -66,10 +66,13 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
 
     /// Pide permiso y enciende la cámara (para ver el preview). No transmite todavía.
     func iniciarCamara() {
+        observarOrientacion()
         #if targetEnvironment(simulator)
         // El simulador no tiene cámara: ponemos lentes de mentira para ver la interfaz
-        lentes = [Lente(id: "d0", etiqueta: "0.5×"), Lente(id: "d1", etiqueta: "1×"),
-                  Lente(id: "d2", etiqueta: "4×"),   Lente(id: "d3", etiqueta: "Frontal")]
+        lentes = [Lente(id: "d0", etiqueta: "0.5×", deviceID: "d0", zoom: 1),
+                  Lente(id: "d1", etiqueta: "1×",   deviceID: "d1", zoom: 1),
+                  Lente(id: "d2", etiqueta: "2×",   deviceID: "d1", zoom: 2),
+                  Lente(id: "d3", etiqueta: "Frontal", deviceID: "d3", zoom: 1)]
         lenteActual = "d1"
         flashDisponible = true
         #else
@@ -84,7 +87,7 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
         let encontrados = descubrirLentes()
         // Empezamos con el lente 1× (o el primero que haya)
         guard let inicial = encontrados.first(where: { $0.etiqueta == "1×" }) ?? encontrados.first,
-              let dev = dispositivos[inicial.id] else { return }
+              let dev = dispositivos[inicial.deviceID] else { return }
 
         session.beginConfiguration()
         session.sessionPreset = .hd1920x1080
@@ -93,62 +96,47 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
         if session.canAddOutput(salida) { session.addOutput(salida) }
         session.commitConfiguration()
 
-        cambiarEntrada(a: dev)
+        cambiarEntrada(a: dev, lente: inicial)
         session.startRunning()
         enMain { self.lentes = encontrados }
     }
 
-    /// Busca los lentes que tiene este iPhone y les pone nombre.
+    /// Busca los lentes que tiene este iPhone y arma los botones: 0.5×, 1×, 2× y Frontal.
+    /// (El teleobjetivo se deja fuera a propósito: 4× o 5× es demasiado zoom para streaming.)
     private func descubrirLentes() -> [Lente] {
-        dispositivos = [:]
-        let busqueda = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.builtInUltraWideCamera, .builtInWideAngleCamera, .builtInTelephotoCamera],
-            mediaType: .video, position: .back)
-        // Orden: ultra gran angular, gran angular, teleobjetivo
-        let traseras = busqueda.devices.sorted { rango($0.deviceType) < rango($1.deviceType) }
-        let ancha = traseras.first { $0.deviceType == .builtInWideAngleCamera }
-
+        dispositivos = [:]; catalogo = [:]
         var lista: [Lente] = []
-        for d in traseras {
-            let etiqueta: String
-            switch d.deviceType {
-            case .builtInUltraWideCamera: etiqueta = "0.5×"
-            case .builtInTelephotoCamera: etiqueta = etiquetaTele(d, ancha)
-            default:                      etiqueta = "1×"
-            }
+        func agregar(_ l: Lente) { lista.append(l); catalogo[l.id] = l }
+
+        let busqueda = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInUltraWideCamera, .builtInWideAngleCamera],
+            mediaType: .video, position: .back)
+        for d in busqueda.devices.sorted(by: { rango($0.deviceType) < rango($1.deviceType) }) {
             dispositivos[d.uniqueID] = d
-            lista.append(Lente(id: d.uniqueID, etiqueta: etiqueta))
+            if d.deviceType == .builtInUltraWideCamera {
+                agregar(Lente(id: d.uniqueID, etiqueta: "0.5×", deviceID: d.uniqueID, zoom: 1))
+            } else {
+                agregar(Lente(id: d.uniqueID, etiqueta: "1×", deviceID: d.uniqueID, zoom: 1))
+                // 2×: el mismo lente principal con zoom 2 (recorte del sensor, que es de 48 MP)
+                if d.activeFormat.videoMaxZoomFactor >= 2 {
+                    agregar(Lente(id: d.uniqueID + "@2", etiqueta: "2×", deviceID: d.uniqueID, zoom: 2))
+                }
+            }
         }
         // Cámara frontal
         if let f = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) {
             dispositivos[f.uniqueID] = f
-            lista.append(Lente(id: f.uniqueID, etiqueta: "Frontal"))
+            agregar(Lente(id: f.uniqueID, etiqueta: "Frontal", deviceID: f.uniqueID, zoom: 1))
         }
         return lista
     }
 
     private func rango(_ t: AVCaptureDevice.DeviceType) -> Int {
-        switch t {
-        case .builtInUltraWideCamera: return 0
-        case .builtInWideAngleCamera: return 1
-        default:                      return 2
-        }
-    }
-
-    /// Calcula cuántas "x" es el teleobjetivo comparando su ángulo de visión con el del lente principal.
-    /// (Así no dependemos del modelo: en un iPhone 17 Pro saldrá ~4×, en otros 3× o 5×.)
-    private func etiquetaTele(_ tele: AVCaptureDevice, _ ancha: AVCaptureDevice?) -> String {
-        guard let ancha = ancha else { return "Tele" }
-        let grados = Double.pi / 180
-        let fa = Double(ancha.activeFormat.videoFieldOfView) * grados
-        let ft = Double(tele.activeFormat.videoFieldOfView) * grados
-        guard ft > 0 else { return "Tele" }
-        let factor = tan(fa / 2) / tan(ft / 2)
-        return "\(Int(factor.rounded()))×"
+        t == .builtInUltraWideCamera ? 0 : 1
     }
 
     /// Cambia la cámara activa (lente) sin detener la sesión.
-    private func cambiarEntrada(a dev: AVCaptureDevice) {
+    private func cambiarEntrada(a dev: AVCaptureDevice, lente: Lente) {
         // Apagamos el flash del lente anterior para que no se quede encendido
         if let ant = dispositivo, ant.hasTorch, ant.torchMode == .on {
             try? ant.lockForConfiguration(); ant.torchMode = .off; ant.unlockForConfiguration()
@@ -171,8 +159,18 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
         }
         session.commitConfiguration()
         fijarFps(dev)
-        let id = dev.uniqueID, tieneFlash = dev.hasTorch
+        aplicarZoom(dev, lente.zoom)
+        let id = lente.id, tieneFlash = dev.hasTorch
         enMain { self.lenteActual = id; self.flashDisponible = tieneFlash; self.flashEncendido = false }
+    }
+
+    /// Aplica un zoom a la cámara (1 = sin zoom, 2 = el doble)
+    private func aplicarZoom(_ dev: AVCaptureDevice, _ zoom: CGFloat) {
+        do {
+            try dev.lockForConfiguration()
+            dev.videoZoomFactor = max(1, min(zoom, dev.activeFormat.videoMaxZoomFactor))
+            dev.unlockForConfiguration()
+        } catch {}
     }
 
     private func fijarFps(_ dev: AVCaptureDevice) {
@@ -191,8 +189,14 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
         lenteActual = id
         #else
         queue.async {
-            guard let d = self.dispositivos[id], d.uniqueID != self.dispositivo?.uniqueID else { return }
-            self.cambiarEntrada(a: d)
+            guard let l = self.catalogo[id], let d = self.dispositivos[l.deviceID] else { return }
+            if d.uniqueID == self.dispositivo?.uniqueID {
+                // Misma cámara física (ej. de 1× a 2×): solo cambiamos el zoom, sin reiniciar nada
+                self.aplicarZoom(d, l.zoom)
+                self.enMain { self.lenteActual = l.id }
+            } else {
+                self.cambiarEntrada(a: d, lente: l)
+            }
         }
         #endif
     }
@@ -215,14 +219,46 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
         #endif
     }
 
-    /// Cambia entre video horizontal y vertical
-    func alternarFormato() {
-        let nuevo: FormatoVideo = (formato == .horizontal) ? .vertical : .horizontal
-        formato = nuevo
+    // =================================================================
+    // ORIENTACIÓN AUTOMÁTICA
+    // El video enviado a la PC gira solo según cómo sostengas el iPhone.
+    // =================================================================
+
+    private func observarOrientacion() {
+        guard !observandoOrientacion else { return }
+        observandoOrientacion = true
+        // Si el sensor aún no sabe la posición, partimos de la orientación actual de la pantalla
+        if !UIDevice.current.orientation.isValidInterfaceOrientation,
+           let escena = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            switch escena.interfaceOrientation {
+            case .landscapeRight: aplicarOrientacion(.landscapeRight)
+            case .landscapeLeft:  aplicarOrientacion(.landscapeLeft)
+            default:              aplicarOrientacion(.portrait)
+            }
+        }
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        NotificationCenter.default.addObserver(self, selector: #selector(orientacionCambio),
+                                               name: UIDevice.orientationDidChangeNotification, object: nil)
+        orientacionCambio()
+    }
+
+    /// Se llama cada vez que el iPhone cambia de posición.
+    @objc private func orientacionCambio() {
+        // Ojo: en UIDevice "landscapeLeft" es lo contrario que en la cámara, por eso se cruzan
+        switch UIDevice.current.orientation {
+        case .portrait:       aplicarOrientacion(.portrait)
+        case .landscapeLeft:  aplicarOrientacion(.landscapeRight)
+        case .landscapeRight: aplicarOrientacion(.landscapeLeft)
+        default: break   // boca arriba, boca abajo o al revés: se conserva la última orientación
+        }
+    }
+
+    private func aplicarOrientacion(_ o: AVCaptureVideoOrientation) {
+        orientacion = o   // (siempre llega desde el hilo principal) la preview la usa
         queue.async {
-            self.orientacionSalida = nuevo.orientacion
+            self.orientacionSalida = o
             if let c = self.salida.connection(with: .video), c.isVideoOrientationSupported {
-                c.videoOrientation = nuevo.orientacion
+                c.videoOrientation = o
             }
         }
     }

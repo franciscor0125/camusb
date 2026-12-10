@@ -25,7 +25,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             fondo.ignoresSafeArea()
-            CameraPreview(session: cam.session, orientacion: cam.formato.orientacion, refresco: cam.lenteActual)
+            CameraPreview(session: cam.session, orientacion: cam.orientacion, refresco: cam.lenteActual)
                 .ignoresSafeArea()
             if rejilla { Rejilla().ignoresSafeArea() }
             Color.white.opacity(destello).ignoresSafeArea().allowsHitTesting(false)
@@ -132,7 +132,7 @@ struct ContentView: View {
             .vidrio(Capsule())
     }
 
-    // ---------- Iconos: cuadrícula, flash, giro, ajustes ----------
+    // ---------- Iconos: cuadrícula, flash, ajustes (la orientación ya es automática) ----------
     @ViewBuilder
     private func iconos(_ u: CGFloat, columna: Bool) -> some View {
         let botones = Group {
@@ -140,7 +140,6 @@ struct ContentView: View {
             BotonIcono(simbolo: cam.flashEncendido ? "bolt.fill" : "bolt.slash", activo: cam.flashEncendido, u: u) { cam.alternarFlash() }
                 .opacity(cam.flashDisponible ? 1 : 0.35)
                 .disabled(!cam.flashDisponible)    // la cámara frontal no tiene flash
-            BotonIcono(simbolo: cam.formato == .horizontal ? "rectangle.landscape.rotate" : "rectangle.portrait.rotate", activo: false, u: u) { cam.alternarFormato() }
             BotonIcono(simbolo: "slider.horizontal.3", activo: mostrarAjustes, u: u) { mostrarAjustes = true }
         }
         if columna { VStack(spacing: 2.5 * u) { botones } } else { HStack(spacing: 2.5 * u) { botones } }
