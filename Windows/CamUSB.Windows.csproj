@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Proyecto de la app de Windows (WPF, .NET 8). El ejecutable resultante se llama CamUSB.exe -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>CamUSB</AssemblyName>
+    <RootNamespace>CamUSB</RootNamespace>
+  </PropertyGroup>
+
+</Project>
