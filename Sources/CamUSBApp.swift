@@ -202,7 +202,8 @@ struct ContentView: View {
         .foregroundColor(Tema.texto)
         .padding(20)
         .frame(maxWidth: 560)
-        .background(Tema.panel.ignoresSafeArea(edges: .bottom), in: RoundedRectangle(cornerRadius: 24))
+        // Fondo redondeado que además se extiende hasta el borde inferior de la pantalla
+        .background(RoundedRectangle(cornerRadius: 24).fill(Tema.panel).ignoresSafeArea(edges: .bottom))
     }
 
     private func fila<C: View>(_ titulo: String, @ViewBuilder _ contenido: () -> C) -> some View {
