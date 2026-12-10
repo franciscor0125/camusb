@@ -42,9 +42,10 @@ struct ContentView: View {
         .onAppear {
             cam.iniciarCamara()
             ajustesDePrueba()
+            // La pantalla no se apaga mientras la app está abierta: si el iPhone se bloquea,
+            // iOS suspende la app y se pierde el control desde la PC
+            UIApplication.shared.isIdleTimerDisabled = true
         }
-        // La pantalla no se apaga mientras se transmite
-        .onChange(of: cam.transmitiendo) { UIApplication.shared.isIdleTimerDisabled = $0 }
         // Destello blanco breve al encender el flash
         .onChange(of: cam.flashEncendido) { encendido in
             guard encendido else { return }

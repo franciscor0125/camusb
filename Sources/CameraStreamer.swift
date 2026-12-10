@@ -103,12 +103,25 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
     }
 
     // =================================================================
+    // CONTROL REMOTO (app de Windows, puerto 5001)
+    // =================================================================
+    private lazy var control = ControlServer(motor: self)
+    private var controlIniciado = false
+
+    private func iniciarControl() {
+        guard !controlIniciado else { return }
+        controlIniciado = true
+        control.iniciar()
+    }
+
+    // =================================================================
     // CÁMARA
     // =================================================================
 
     /// Pide permiso y enciende la cámara (para ver el preview). No transmite todavía.
     func iniciarCamara() {
         observarOrientacion()
+        iniciarControl()
         #if targetEnvironment(simulator)
         // El simulador no tiene cámara: ponemos datos de mentira para ver la interfaz
         lentes = [Lente(id: "d0", etiqueta: "0.5×", deviceID: "d0", zoom: 1),
