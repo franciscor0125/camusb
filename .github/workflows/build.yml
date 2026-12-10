@@ -1,0 +1,56 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+
+      # ---- 1) El IPA para tu iPhone (igual que antes) ----
+      - name: Compilar sin firmar
+        run: |
+          xcodebuild -project CamUSB.xcodeproj -scheme CamUSB -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/CamUSB.app Payload/
+          zip -r CamUSB.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CamUSB-ipa
+          path: CamUSB.ipa
+
+      # ---- 2) Capturas de pantalla en el simulador (NUEVO) ----
+      # continue-on-error: si las capturas fallan, el IPA de arriba ya quedó guardado.
+      - name: Capturas en el simulador
+        continue-on-error: true
+        run: |
+          mkdir -p capturas
+          # Compilar la versión para simulador
+          xcodebuild -project CamUSB.xcodeproj -scheme CamUSB -configuration Debug -sdk iphonesimulator -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO build
+          # Elegir un iPhone disponible y encenderlo
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; l=[x['udid'] for r in d.values() for x in r if x['name'].startswith('iPhone')]; print(l[-1])")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl privacy "$UDID" grant camera com.tuusuario.camusb
+          xcrun simctl install "$UDID" build-sim/Build/Products/Debug-iphonesimulator/CamUSB.app
+          # Captura 1: vertical
+          xcrun simctl launch "$UDID" com.tuusuario.camusb
+          sleep 4
+          xcrun simctl io "$UDID" screenshot capturas/1-vertical.png
+          xcrun simctl terminate "$UDID" com.tuusuario.camusb
+          # Captura 2: horizontal
+          xcrun simctl launch "$UDID" com.tuusuario.camusb --horizontal
+          sleep 5
+          xcrun simctl io "$UDID" screenshot capturas/2-horizontal.png
+          xcrun simctl terminate "$UDID" com.tuusuario.camusb
+          # Captura 3: horizontal con el panel de ajustes abierto
+          xcrun simctl launch "$UDID" com.tuusuario.camusb --horizontal --ajustes
+          sleep 5
+          xcrun simctl io "$UDID" screenshot capturas/3-ajustes.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CamUSB-capturas
+          path: capturas
+          if-no-files-found: ignore
