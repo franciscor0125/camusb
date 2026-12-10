@@ -17,10 +17,6 @@ struct ContentView: View {
     @State private var rejilla = false                // ¿cuadrícula visible?
     @State private var mostrarAjustes = false         // ¿panel de ajustes abierto?
     @State private var destello = 0.0                 // opacidad del destello blanco del flash
-    // Ajustes de video (en la fase 2 se aplicarán de verdad; por ahora solo se muestran)
-    @State private var resolucion = "1080p"
-    @State private var fps = "30"
-    @State private var mbps = 8.0
 
     var body: some View {
         ZStack {
@@ -122,9 +118,9 @@ struct ContentView: View {
 
     // ---------- Píldora de datos (1080p · 30 fps · 8 Mbps) ----------
     private func pildoraDatos(_ u: CGFloat) -> some View {
-        let a = Text(resolucion).bold().foregroundColor(Tema.texto)
-        let b = Text(fps).bold().foregroundColor(Tema.texto)
-        let c = Text("\(Int(mbps))").bold().foregroundColor(Tema.texto)
+        let a = Text(cam.resolucion.rawValue).bold().foregroundColor(Tema.texto)
+        let b = Text("\(cam.fps)").bold().foregroundColor(Tema.texto)
+        let c = Text("\(cam.mbps)").bold().foregroundColor(Tema.texto)
         return (a + Text(" · ") + b + Text(" fps · ") + c + Text(" Mbps"))
             .font(.system(size: 3.4 * u))
             .foregroundColor(Tema.texto2)
@@ -190,12 +186,31 @@ struct ContentView: View {
                 Spacer()
                 Button("Listo") { mostrarAjustes = false }.foregroundColor(Tema.acento)
             }
-            fila("Resolución") { Segmentos(opciones: ["720p", "1080p", "4K"], elegida: $resolucion) }
-            fila("Cuadros por segundo") { Segmentos(opciones: ["24", "30", "60"], elegida: $fps) }
-            fila("Calidad (bitrate)") {
-                Slider(value: $mbps, in: 2...30, step: 1).tint(Tema.acento).frame(width: 170)
+            // Resolución: las que la cámara activa no soporta aparecen apagadas
+            fila("Resolución") {
+                Segmentos(opciones: Resolucion.allCases.map { $0.rawValue },
+                          elegida: Binding(get: { cam.resolucion.rawValue },
+                                           set: { if let r = Resolucion(rawValue: $0) { cam.cambiarResolucion(r) } }),
+                          deshabilitadas: Set(Resolucion.allCases.filter { !cam.resolucionDisponible($0) }.map { $0.rawValue }))
             }
-            Text("Estos ajustes se aplicarán al video en la fase 2.")
+            // Fps: igual, se apagan los que no existan con la resolución elegida
+            fila("Cuadros por segundo") {
+                Segmentos(opciones: ["24", "30", "60"],
+                          elegida: Binding(get: { String(cam.fps) },
+                                           set: { if let f = Int($0) { cam.cambiarFps(f) } }),
+                          deshabilitadas: Set(["24", "30", "60"].filter { !cam.fpsDisponible(Int($0) ?? 30) }))
+            }
+            // Bitrate: se cambia en vivo mientras arrastras
+            fila("Calidad (bitrate)") {
+                HStack(spacing: 10) {
+                    Slider(value: Binding(get: { Double(cam.mbps) }, set: { cam.cambiarBitrate(Int($0)) }),
+                           in: 2...50, step: 1)
+                        .tint(Tema.acento).frame(width: 130)
+                    Text("\(cam.mbps) Mbps").font(.system(size: 14)).monospacedDigit()
+                        .frame(width: 74, alignment: .trailing)
+                }
+            }
+            Text("Se aplican al instante y se guardan. Las opciones apagadas no las soporta esta cámara. Al cambiar resolución o fps, el bitrate se ajusta a un valor recomendado.")
                 .font(.system(size: 12)).foregroundColor(Tema.texto2)
         }
         .foregroundColor(Tema.texto)
@@ -277,6 +292,7 @@ struct Punto: View {
 struct Segmentos: View {
     let opciones: [String]
     @Binding var elegida: String
+    var deshabilitadas: Set<String> = []   // opciones que se ven apagadas y no se pueden tocar
 
     var body: some View {
         HStack(spacing: 0) {
@@ -290,6 +306,8 @@ struct Segmentos: View {
                         .background(activo ? Tema.acento : Color.clear, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .disabled(deshabilitadas.contains(o))
+                .opacity(deshabilitadas.contains(o) ? 0.3 : 1)
             }
         }
         .padding(3)

@@ -4,16 +4,27 @@ import Network
 import UIKit
 
 // =====================================================================
-// CameraStreamer.swift  (FASE 1)
-// Es el "motor" de la app: maneja la cámara, el flash, los lentes, el
-// codificador H.264 y el envío por TCP al puerto 5000.
+// CameraStreamer.swift  (FASE 2)
+// El "motor" de la app: cámara, lentes, flash, orientación automática,
+// resolución / fps / bitrate en vivo, codificador H.264 y envío por TCP
+// al puerto 5000.
 //
-// Ahora es un ObservableObject: las variables marcadas con @Published
-// hacen que la pantalla (SwiftUI) se actualice sola cuando cambian.
+// Es un ObservableObject: las variables @Published hacen que la pantalla
+// (SwiftUI) se actualice sola cuando cambian.
+//
+// RECORRIDO DE CADA CUADRO:
+//   cámara → [procesador: aquí irán los efectos en la fase 3] → codificador → red
 // =====================================================================
 
 /// Estados que muestra la píldora de arriba
 enum EstadoConexion { case detenido, esperando, envivo, sinPermiso, errorRed }
+
+/// Resoluciones que se pueden elegir
+enum Resolucion: String, CaseIterable {
+    case p720 = "720p", p1080 = "1080p", p4k = "4K"
+    var ancho: Int32 { switch self { case .p720: return 1280; case .p1080: return 1920; case .p4k: return 3840 } }
+    var alto: Int32  { switch self { case .p720: return 720;  case .p1080: return 1080; case .p4k: return 2160 } }
+}
 
 /// Un "lente" de los botones (0.5× / 1× / 2× / Frontal).
 /// Ojo: el 2× no es otra cámara, es el lente principal con zoom 2 (recorte del sensor).
@@ -33,22 +44,34 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
     @Published var flashEncendido = false
     @Published var flashDisponible = false
     @Published var orientacion: AVCaptureVideoOrientation = .landscapeRight   // se actualiza sola con el sensor
+    // Ajustes de video (se guardan y se aplican al instante)
+    @Published var resolucion: Resolucion = .p1080
+    @Published var fps = 30
+    @Published var mbps = 8
+    /// Qué resoluciones y fps soporta la cámara activa. Vacío = aún no se sabe (se muestra todo habilitado)
+    @Published var disponibilidad: [Resolucion: [Int]] = [:]
 
     /// true mientras el servidor está abierto (esperando o con la PC conectada)
     var transmitiendo: Bool { estado == .esperando || estado == .envivo }
 
-    // ---------- Cámara ----------
+    // ---------- Cámara (todo esto se toca solo desde "queue") ----------
     let session = AVCaptureSession()                    // la usa también la vista de preview
     private let queue = DispatchQueue(label: "camusb")  // todo el trabajo pesado va en este hilo
     private let salida = AVCaptureVideoDataOutput()
     private var entrada: AVCaptureDeviceInput?
     private var dispositivo: AVCaptureDevice?
     private var dispositivos: [String: AVCaptureDevice] = [:]
-    private var catalogo: [String: Lente] = [:]     // botón (id) → lente
-    private var observandoOrientacion = false
+    private var catalogo: [String: Lente] = [:]         // botón (id) → lente
     private var orientacionSalida: AVCaptureVideoOrientation = .landscapeRight
+    private var zoomActual: CGFloat = 1
+    private var observandoOrientacion = false
 
-    // ---------- Red y codificador (igual que antes) ----------
+    // Copias de los ajustes para usarlas dentro de "queue" sin riesgo
+    private var cfgRes: Resolucion = .p1080
+    private var cfgFps = 30
+    private var cfgBps = 8_000_000
+
+    // ---------- Red y codificador ----------
     private var enc: VTCompressionSession?
     private var encW = 0, encH = 0
     private var listener: NWListener?
@@ -56,9 +79,28 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
     private var forceKey = true
     private let startCode = Data([0, 0, 0, 1])
 
-    // Ajustes: en la fase 2 se podrán cambiar desde la app
-    private let bitrate = 8_000_000
-    private let fps: Int32 = 30
+    /// Punto de enganche para la fase 3 (efectos): recibe cada cuadro y devuelve el cuadro a enviar.
+    /// Hoy es nil, es decir, no se hace nada y el camino sigue siendo el más rápido.
+    var procesador: ((CVPixelBuffer) -> CVPixelBuffer)? = nil
+
+    // =================================================================
+    // INICIO: recuperar los ajustes guardados
+    // =================================================================
+    override init() {
+        super.init()
+        let d = UserDefaults.standard
+        if let r = d.string(forKey: "res"), let rr = Resolucion(rawValue: r) { resolucion = rr }
+        let f = d.integer(forKey: "fps");  if [24, 30, 60].contains(f) { fps = f }
+        let m = d.integer(forKey: "mbps"); if m >= 2 { mbps = min(m, 50) }
+        cfgRes = resolucion; cfgFps = fps; cfgBps = mbps * 1_000_000
+    }
+
+    private func guardar() {
+        let d = UserDefaults.standard
+        d.set(resolucion.rawValue, forKey: "res")
+        d.set(fps, forKey: "fps")
+        d.set(mbps, forKey: "mbps")
+    }
 
     // =================================================================
     // CÁMARA
@@ -68,13 +110,14 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
     func iniciarCamara() {
         observarOrientacion()
         #if targetEnvironment(simulator)
-        // El simulador no tiene cámara: ponemos lentes de mentira para ver la interfaz
+        // El simulador no tiene cámara: ponemos datos de mentira para ver la interfaz
         lentes = [Lente(id: "d0", etiqueta: "0.5×", deviceID: "d0", zoom: 1),
                   Lente(id: "d1", etiqueta: "1×",   deviceID: "d1", zoom: 1),
                   Lente(id: "d2", etiqueta: "2×",   deviceID: "d1", zoom: 2),
                   Lente(id: "d3", etiqueta: "Frontal", deviceID: "d3", zoom: 1)]
         lenteActual = "d1"
         flashDisponible = true
+        disponibilidad = [.p720: [24, 30, 60], .p1080: [24, 30, 60], .p4k: [24, 30]]
         #else
         AVCaptureDevice.requestAccess(for: .video) { ok in
             guard ok else { self.enMain { self.estado = .sinPermiso }; return }
@@ -90,8 +133,11 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
               let dev = dispositivos[inicial.deviceID] else { return }
 
         session.beginConfiguration()
-        session.sessionPreset = .hd1920x1080
+        session.sessionPreset = .inputPriority          // nosotros elegimos el formato exacto de la cámara
         salida.alwaysDiscardsLateVideoFrames = true
+        // Pedimos cuadros de 8 bits (lo que entiende el codificador H.264)
+        salida.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String:
+                                    Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)]
         salida.setSampleBufferDelegate(self, queue: queue)
         if session.canAddOutput(salida) { session.addOutput(salida) }
         session.commitConfiguration()
@@ -158,26 +204,90 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
             }
         }
         session.commitConfiguration()
-        fijarFps(dev)
+
+        // ¿Qué soporta esta cámara? Si no soporta lo elegido (ej. 4K a 60 en la frontal), bajamos a lo más cercano
+        let disp = calcularDisponibilidad(dev)
+        let (r, f) = CameraStreamer.normalizar(cfgRes, cfgFps, disp)
+        let cambio = (r != cfgRes || f != cfgFps)
+        cfgRes = r; cfgFps = f
+
         aplicarZoom(dev, lente.zoom)
+        aplicarFormato(dev)
+        reiniciarCodificador()
+
         let id = lente.id, tieneFlash = dev.hasTorch
-        enMain { self.lenteActual = id; self.flashDisponible = tieneFlash; self.flashEncendido = false }
+        enMain {
+            self.lenteActual = id; self.flashDisponible = tieneFlash; self.flashEncendido = false
+            self.disponibilidad = disp
+            if cambio { self.resolucion = r; self.fps = f }
+        }
+    }
+
+    // ---------- Formato de la cámara (resolución + fps) ----------
+
+    /// Busca el formato de la cámara que da esa resolución y esos fps.
+    /// Solo formatos de 8 bits; entre los que sirven, el de mayor ángulo de visión (sin recortes extra).
+    private func elegirFormato(_ dev: AVCaptureDevice, _ r: Resolucion, _ fps: Int) -> AVCaptureDevice.Format? {
+        let candidatos = dev.formats.filter { f in
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            guard d.width == r.ancho, d.height == r.alto else { return false }
+            let tipo = CMFormatDescriptionGetMediaSubType(f.formatDescription)
+            guard tipo == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                    || tipo == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange else { return false }
+            return f.videoSupportedFrameRateRanges.contains {
+                $0.minFrameRate <= Double(fps) && Double(fps) <= $0.maxFrameRate
+            }
+        }
+        return candidatos.max { $0.videoFieldOfView < $1.videoFieldOfView }
+    }
+
+    /// Para cada resolución, la lista de fps (24, 30, 60) que esta cámara puede dar.
+    private func calcularDisponibilidad(_ dev: AVCaptureDevice) -> [Resolucion: [Int]] {
+        var d: [Resolucion: [Int]] = [:]
+        for r in Resolucion.allCases {
+            d[r] = [24, 30, 60].filter { elegirFormato(dev, r, $0) != nil }
+        }
+        return d
+    }
+
+    /// Si lo pedido no existe, devuelve lo más parecido (primero baja los fps, luego la resolución).
+    static func normalizar(_ r: Resolucion, _ fps: Int, _ disp: [Resolucion: [Int]]) -> (Resolucion, Int) {
+        if disp.isEmpty { return (r, fps) }
+        let orden = Resolucion.allCases
+        var i = orden.firstIndex(of: r) ?? 0
+        while i >= 0 {
+            let lista = disp[orden[i]] ?? []
+            if lista.contains(fps) { return (orden[i], fps) }
+            if let mejor = lista.filter({ $0 <= fps }).max() { return (orden[i], mejor) }
+            i -= 1
+        }
+        for rr in orden { if let m = (disp[rr] ?? []).min() { return (rr, m) } }
+        return (r, fps)
+    }
+
+    /// Pone en la cámara el formato y los fps elegidos (con la sesión encendida, sin cortar el preview).
+    private func aplicarFormato(_ dev: AVCaptureDevice) {
+        guard let f = elegirFormato(dev, cfgRes, cfgFps) else { return }
+        session.beginConfiguration()
+        do {
+            try dev.lockForConfiguration()
+            dev.activeFormat = f
+            let duracion = CMTime(value: 1, timescale: CMTimeScale(cfgFps))
+            dev.activeVideoMinFrameDuration = duracion
+            dev.activeVideoMaxFrameDuration = duracion
+            // Cambiar de formato puede reiniciar el zoom: lo volvemos a poner
+            dev.videoZoomFactor = max(1, min(zoomActual, f.videoMaxZoomFactor))
+            dev.unlockForConfiguration()
+        } catch {}
+        session.commitConfiguration()
     }
 
     /// Aplica un zoom a la cámara (1 = sin zoom, 2 = el doble)
     private func aplicarZoom(_ dev: AVCaptureDevice, _ zoom: CGFloat) {
+        zoomActual = zoom
         do {
             try dev.lockForConfiguration()
             dev.videoZoomFactor = max(1, min(zoom, dev.activeFormat.videoMaxZoomFactor))
-            dev.unlockForConfiguration()
-        } catch {}
-    }
-
-    private func fijarFps(_ dev: AVCaptureDevice) {
-        do {
-            try dev.lockForConfiguration()
-            dev.activeVideoMinFrameDuration = CMTime(value: 1, timescale: fps)
-            dev.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: fps)
             dev.unlockForConfiguration()
         } catch {}
     }
@@ -217,6 +327,55 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
             } catch {}
         }
         #endif
+    }
+
+    // =================================================================
+    // AJUSTES DE VIDEO (los llama el panel de ajustes)
+    // =================================================================
+
+    func resolucionDisponible(_ r: Resolucion) -> Bool {
+        disponibilidad.isEmpty || !(disponibilidad[r] ?? []).isEmpty
+    }
+
+    func fpsDisponible(_ f: Int) -> Bool {
+        disponibilidad.isEmpty || (disponibilidad[resolucion] ?? []).contains(f)
+    }
+
+    func cambiarResolucion(_ r: Resolucion) { aplicarCambio(r, fps) }
+    func cambiarFps(_ f: Int) { aplicarCambio(resolucion, f) }
+
+    private func aplicarCambio(_ r: Resolucion, _ f: Int) {
+        let (rr, ff) = CameraStreamer.normalizar(r, f, disponibilidad)
+        resolucion = rr; fps = ff
+        mbps = CameraStreamer.recomendado(rr, ff)   // al cambiar resolución o fps, el bitrate se ajusta a un valor recomendado
+        guardar()
+        enviarConfiguracion(reconfigurarCamara: true)
+    }
+
+    func cambiarBitrate(_ m: Int) {
+        mbps = m
+        guardar()
+        enviarConfiguracion(reconfigurarCamara: false)
+    }
+
+    /// Bitrate sugerido (Mbps) para cada resolución; con 60 fps se sube 50 %
+    static func recomendado(_ r: Resolucion, _ fps: Int) -> Int {
+        let base: Int
+        switch r { case .p720: base = 5; case .p1080: base = 8; case .p4k: base = 25 }
+        return fps >= 60 ? Int(Double(base) * 1.5) : base
+    }
+
+    private func enviarConfiguracion(reconfigurarCamara: Bool) {
+        let r = resolucion, f = fps, b = mbps * 1_000_000
+        queue.async {
+            self.cfgRes = r; self.cfgFps = f; self.cfgBps = b
+            if reconfigurarCamara {
+                if let dev = self.dispositivo { self.aplicarFormato(dev) }
+                self.reiniciarCodificador()          // se recrea con los fps y bitrate nuevos
+            } else if let e = self.enc {
+                self.aplicarBitrate(e)               // el bitrate se cambia en vivo, sin reiniciar nada
+            }
+        }
     }
 
     // =================================================================
@@ -328,20 +487,35 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
         set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
         set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel)
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
-        set(kVTCompressionPropertyKey_AverageBitRate, bitrate as CFNumber)
-        set(kVTCompressionPropertyKey_ExpectedFrameRate, Int(fps) as CFNumber)
-        set(kVTCompressionPropertyKey_MaxKeyFrameInterval, Int(fps) as CFNumber)
+        set(kVTCompressionPropertyKey_ExpectedFrameRate, cfgFps as CFNumber)
+        set(kVTCompressionPropertyKey_MaxKeyFrameInterval, cfgFps as CFNumber)   // un keyframe por segundo
+        aplicarBitrate(s)
         VTCompressionSessionPrepareToEncodeFrames(s)
         enc = s
         encW = w; encH = h
     }
 
+    /// Pone (o cambia en vivo) el bitrate del codificador, con un tope para que no se dispare
+    private func aplicarBitrate(_ s: VTCompressionSession) {
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: cfgBps as CFNumber)
+        let limite = [NSNumber(value: Int(Double(cfgBps) * 1.5 / 8)), NSNumber(value: 1)] as CFArray
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_DataRateLimits, value: limite)
+    }
+
+    /// Destruye el codificador; se vuelve a crear solo con el siguiente cuadro (ya con los ajustes nuevos)
+    private func reiniciarCodificador() {
+        if let e = enc { VTCompressionSessionInvalidate(e) }
+        enc = nil
+        forceKey = true
+    }
+
     /// Se llama por cada cuadro que captura la cámara.
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from c: AVCaptureConnection) {
         guard conn != nil else { return }   // sin PC conectada no gastamos batería codificando
-        guard let px = CMSampleBufferGetImageBuffer(sb) else { return }
+        guard let original = CMSampleBufferGetImageBuffer(sb) else { return }
+        let px = procesador?(original) ?? original   // aquí entrarán los efectos (fase 3)
         let w = CVPixelBufferGetWidth(px), h = CVPixelBufferGetHeight(px)
-        // Si cambió el tamaño (por girar horizontal/vertical), recreamos el codificador
+        // Si cambió el tamaño (al girar el teléfono o cambiar de resolución), recreamos el codificador
         if enc == nil || w != encW || h != encH {
             if let e = enc { VTCompressionSessionInvalidate(e) }
             enc = nil
