@@ -35,6 +35,16 @@ struct Lente: Identifiable, Equatable {
     let zoom: CGFloat     // zoom que se aplica a esa cámara
 }
 
+/// Cuenta cuántos paquetes de video siguen "en la fila" de la red (sin entregarse todavía).
+/// Si la fila crece, es señal de que la PC no da abasto y conviene descartar cuadros.
+final class ContadorEnvios {
+    private var n = 0
+    private let candado = NSLock()
+    func sumar()  { candado.lock(); n += 1; candado.unlock() }
+    func restar() { candado.lock(); n -= 1; candado.unlock() }
+    var valor: Int { candado.lock(); defer { candado.unlock() }; return n }
+}
+
 final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     // ---------- Lo que la pantalla observa ----------
@@ -78,6 +88,8 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
     private var conn: NWConnection?
     private var forceKey = true
     private let startCode = Data([0, 0, 0, 1])
+    private let pendientes = ContadorEnvios()   // paquetes aún sin entregar a la red
+    private var descartando = false             // true mientras tiramos cuadros por falta de red
 
     /// Punto de enganche para la fase 3 (efectos): recibe cada cuadro y devuelve el cuadro a enviar.
     /// Hoy es nil, es decir, no se hace nada y el camino sigue siendo el más rápido.
@@ -500,6 +512,9 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
         set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
         set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel)
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)
+        // Baja latencia: que el codificador entregue cada cuadro al instante, sin guardar ninguno
+        set(kVTCompressionPropertyKey_MaxFrameDelayCount, 0 as CFNumber)
+        set(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue)
         set(kVTCompressionPropertyKey_ExpectedFrameRate, cfgFps as CFNumber)
         set(kVTCompressionPropertyKey_MaxKeyFrameInterval, cfgFps as CFNumber)   // un keyframe por segundo
         aplicarBitrate(s)
@@ -525,6 +540,10 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
     /// Se llama por cada cuadro que captura la cámara.
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from c: AVCaptureConnection) {
         guard conn != nil else { return }   // sin PC conectada no gastamos batería codificando
+        // Si la red se atrasó (hay paquetes sin entregar), tiramos cuadros en vez de acumular delay.
+        // Al volver a la normalidad se envía un keyframe para que la imagen se recupere limpia.
+        if pendientes.valor > 2 { descartando = true; return }
+        if descartando { descartando = false; forceKey = true }
         guard let original = CMSampleBufferGetImageBuffer(sb) else { return }
         let px = procesador?(original) ?? original   // aquí entrarán los efectos (fase 3)
         let w = CVPixelBufferGetWidth(px), h = CVPixelBufferGetHeight(px)
@@ -573,7 +592,8 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
             data.append(Data(bytes: base + off + 4, count: Int(n)))
             off += 4 + Int(n)
         }
-        conn.send(content: data, completion: .contentProcessed { _ in })
+        pendientes.sumar()
+        conn.send(content: data, completion: .contentProcessed { [weak self] _ in self?.pendientes.restar() })
     }
 
     // Atajo: ejecutar algo en el hilo principal (donde SwiftUI exige actualizar las variables @Published)
