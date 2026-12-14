@@ -45,7 +45,8 @@ final class ContadorEnvios {
     var valor: Int { candado.lock(); defer { candado.unlock() }; return n }
 }
 
-final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class CameraStreamer: NSObject, ObservableObject,
+                            AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
 
     // ---------- Lo que la pantalla observa ----------
     @Published var estado: EstadoConexion = .detenido
@@ -124,6 +125,87 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
         guard !controlIniciado else { return }
         controlIniciado = true
         control.iniciar()
+        // Audio: el micrófono se enciende solo cuando la PC se conecta al puerto 5002
+        audioServer.alCambiarCliente = { [weak self] hayCliente in
+            self?.queue.async {
+                if hayCliente { self?.encenderAudio() } else { self?.apagarAudio() }
+            }
+        }
+        audioServer.iniciar()
+    }
+
+    // =================================================================
+    // AUDIO (micrófono del iPhone → puerto 5002)
+    // =================================================================
+    private let audioServer = AudioServer()
+    private let salidaAudio = AVCaptureAudioDataOutput()
+    private var entradaAudio: AVCaptureDeviceInput?
+    private var convertidorAudio: AVAudioConverter?
+    // Formato que se envía a la PC: 16 bits, mono, 48 000 Hz
+    private let formatoAudio = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 48000, channels: 1, interleaved: true)!
+
+    /// Agrega el micrófono a la sesión de la cámara (pide permiso la primera vez)
+    private func encenderAudio() {
+        guard entradaAudio == nil else { return }
+        AVCaptureDevice.requestAccess(for: .audio) { ok in
+            guard ok else { return }
+            self.queue.async {
+                guard self.entradaAudio == nil,
+                      let mic = AVCaptureDevice.default(for: .audio),
+                      let entrada = try? AVCaptureDeviceInput(device: mic) else { return }
+                self.session.beginConfiguration()
+                if self.session.canAddInput(entrada) { self.session.addInput(entrada); self.entradaAudio = entrada }
+                self.salidaAudio.setSampleBufferDelegate(self, queue: self.queue)
+                if self.session.canAddOutput(self.salidaAudio) { self.session.addOutput(self.salidaAudio) }
+                self.session.commitConfiguration()
+            }
+        }
+    }
+
+    /// Quita el micrófono de la sesión (se apaga el puntito naranja de iOS)
+    private func apagarAudio() {
+        guard let entrada = entradaAudio else { return }
+        session.beginConfiguration()
+        session.removeInput(entrada)
+        if session.outputs.contains(salidaAudio) { session.removeOutput(salidaAudio) }
+        session.commitConfiguration()
+        entradaAudio = nil
+        convertidorAudio = nil
+    }
+
+    /// Convierte el audio del micrófono (el formato que dé el iPhone) a 16 bits mono 48 kHz y lo envía
+    private func procesarAudio(_ sb: CMSampleBuffer) {
+        guard let descripcion = CMSampleBufferGetFormatDescription(sb),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(descripcion),
+              let formatoEntrada = AVAudioFormat(streamDescription: asbd) else { return }
+        let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sb))
+        guard frames > 0,
+              let bufferEntrada = AVAudioPCMBuffer(pcmFormat: formatoEntrada, frameCapacity: frames) else { return }
+        bufferEntrada.frameLength = frames
+        let estado = CMSampleBufferCopyPCMDataIntoAudioBufferList(sb, at: 0, frameCount: Int32(frames),
+                                                                   into: bufferEntrada.mutableAudioBufferList)
+        guard estado == noErr else { return }
+
+        if convertidorAudio == nil || convertidorAudio?.inputFormat != formatoEntrada {
+            convertidorAudio = AVAudioConverter(from: formatoEntrada, to: formatoAudio)
+        }
+        guard let convertidor = convertidorAudio else { return }
+
+        // Si el micrófono no va a 48 kHz, la conversión cambia la cantidad de muestras
+        let capacidad = AVAudioFrameCount(Double(frames) * 48000 / formatoEntrada.sampleRate) + 64
+        guard let bufferSalida = AVAudioPCMBuffer(pcmFormat: formatoAudio, frameCapacity: capacidad) else { return }
+
+        var entregado = false
+        var error: NSError?
+        convertidor.convert(to: bufferSalida, error: &error) { _, estadoEntrada in
+            if entregado { estadoEntrada.pointee = .noDataNow; return nil }
+            entregado = true
+            estadoEntrada.pointee = .haveData
+            return bufferEntrada
+        }
+        guard error == nil, bufferSalida.frameLength > 0,
+              let muestras = bufferSalida.int16ChannelData?[0] else { return }
+        audioServer.enviar(Data(bytes: muestras, count: Int(bufferSalida.frameLength) * 2))
     }
 
     // =================================================================
@@ -539,6 +621,8 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
 
     /// Se llama por cada cuadro que captura la cámara.
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from c: AVCaptureConnection) {
+        // Esta misma función recibe audio y video: el audio se envía por su propio puerto
+        if output === salidaAudio { procesarAudio(sb); return }
         guard conn != nil else { return }   // sin PC conectada no gastamos batería codificando
         // Si la red se atrasó (hay paquetes sin entregar), tiramos cuadros en vez de acumular delay.
         // Al volver a la normalidad se envía un keyframe para que la imagen se recupere limpia.

@@ -11,7 +11,13 @@ targets:
       path: Sources/Info.plist
       properties:
         NSCameraUsageDescription: "Para enviar el video a OBS por USB"
+        NSMicrophoneUsageDescription: "Para enviar el audio del iPhone a OBS por USB"
         UILaunchScreen: {}
+        # Fase 1: la app puede usarse en vertical y en horizontal (ambos sentidos)
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tuusuario.camusb

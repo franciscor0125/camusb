@@ -2,11 +2,13 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="CamUSB – Cámara iPhone para OBS"
-        Width="1000" Height="720" MinWidth="920" MinHeight="660"
+        Width="1240" Height="860" MinWidth="1000" MinHeight="600"
         Background="{StaticResource Fondo}" Foreground="{StaticResource Texto}"
         FontFamily="Segoe UI" FontSize="14">
 
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolAVisible"/>
+
         <!-- Botón grande de iniciar / detener: azul normal, rojo mientras transmite -->
         <Style x:Key="BotonGrande" TargetType="Button" BasedOn="{StaticResource Boton}">
             <Setter Property="Background" Value="{StaticResource Acento}"/>
@@ -23,9 +25,11 @@
         </Style>
     </Window.Resources>
 
+    <!-- Si la pantalla es chica, la ventana se desplaza hacia abajo -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
     <Grid Margin="20">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="320"/>
+            <ColumnDefinition Width="330"/>
             <ColumnDefinition Width="20"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
@@ -40,11 +44,11 @@
 
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                         <Ellipse Width="10" Height="10" Margin="0,5,8,0" VerticalAlignment="Top" Fill="{Binding PuntoUsb}"/>
-                        <TextBlock Text="{Binding EstadoUsb}" TextWrapping="Wrap" MaxWidth="250"/>
+                        <TextBlock Text="{Binding EstadoUsb}" TextWrapping="Wrap" MaxWidth="260"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                         <Ellipse Width="10" Height="10" Margin="0,5,8,0" VerticalAlignment="Top" Fill="{Binding PuntoControl}"/>
-                        <TextBlock Text="{Binding ControlTexto}" TextWrapping="Wrap" MaxWidth="250"/>
+                        <TextBlock Text="{Binding ControlTexto}" TextWrapping="Wrap" MaxWidth="260"/>
                     </StackPanel>
 
                     <TextBlock Margin="0,14,0,0">
@@ -59,39 +63,55 @@
                 </StackPanel>
             </Border>
 
+            <!-- Audio del iPhone -->
+            <Border Style="{StaticResource Tarjeta}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Etiqueta}" Text="AUDIO"/>
+                    <CheckBox Margin="0,10,0,0" Content="Usar el micrófono del iPhone"
+                              Foreground="{StaticResource Texto}" IsChecked="{Binding AudioActivo}"/>
+                    <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{StaticResource Texto2}" Text="{Binding AudioTexto}"/>
+                    <ProgressBar Height="8" Margin="0,8,0,0" Minimum="0" Maximum="100" BorderThickness="0"
+                                 Foreground="{StaticResource Acento}" Background="{StaticResource Fondo}"
+                                 Value="{Binding NivelAudio, Mode=OneWay}"/>
+                    <TextBlock Margin="0,14,0,4" TextWrapping="Wrap" Foreground="{StaticResource Texto2}"
+                               Text="Retraso del audio (ajústalo hasta que la voz coincida con los labios):"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Slider Width="200" Minimum="0" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True"
+                                VerticalAlignment="Center" Value="{Binding RetrasoAudio, Mode=TwoWay}"/>
+                        <TextBlock Margin="12,0,0,0" Width="60" VerticalAlignment="Center" Text="{Binding RetrasoAudioTexto}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Instrucciones para OBS -->
             <Border Style="{StaticResource Tarjeta}">
                 <StackPanel>
                     <TextBlock Style="{StaticResource Etiqueta}" Text="OBS"/>
                     <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{StaticResource Texto2}"
-                               Text="Fuente multimedia → desmarca «Archivo local»."/>
-                    <TextBlock Margin="0,8,0,0" FontFamily="Consolas" Text="Entrada: tcp://127.0.0.1:5000"/>
-                    <TextBlock Margin="0,2,0,0" FontFamily="Consolas" Text="Formato de entrada: h264"/>
-                    <TextBlock Margin="0,10,0,4" Foreground="{StaticResource Texto2}" TextWrapping="Wrap"
+                               Text="Video: Fuente multimedia, sin «Archivo local»."/>
+                    <TextBlock Margin="0,4,0,0" FontFamily="Consolas" Text="tcp://127.0.0.1:5000  (h264)"/>
+                    <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{StaticResource Texto2}"
+                               Text="Audio: otra Fuente multimedia, igual."/>
+                    <TextBlock Margin="0,4,0,0" FontFamily="Consolas" Text="tcp://127.0.0.1:5002  (wav)"/>
+                    <TextBlock Margin="0,12,0,4" Foreground="{StaticResource Texto2}" TextWrapping="Wrap"
                                Text="Opciones de FFmpeg (menos delay):"/>
                     <TextBox IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" Padding="6"
                              Background="{StaticResource Fondo}" Foreground="{StaticResource Texto}" BorderThickness="0"
                              Text="fflags=nobuffer flags=low_delay probesize=32 analyzeduration=0"/>
                     <Button Style="{StaticResource Boton}" Margin="0,8,0,0" HorizontalAlignment="Left"
                             Content="Copiar opciones" Command="{Binding CopiarOpcionesCommand}"/>
-                    <TextBlock Margin="0,12,0,0">
-                        <Run Text="OBS   " Foreground="{StaticResource Texto2}"/><Run Text="{Binding ObsTexto, Mode=OneWay}"/>
+                    <TextBlock Margin="0,12,0,0" TextWrapping="Wrap">
+                        <Run Text="Video   " Foreground="{StaticResource Texto2}"/><Run Text="{Binding ObsTexto, Mode=OneWay}"/>
                     </TextBlock>
                 </StackPanel>
             </Border>
         </StackPanel>
 
         <!-- ======================= COLUMNA DERECHA ======================= -->
-        <Grid Grid.Column="2">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
+        <StackPanel Grid.Column="2">
 
             <!-- Iniciar / detener + estado -->
-            <Border Grid.Row="0" Style="{StaticResource Tarjeta}">
+            <Border Style="{StaticResource Tarjeta}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -106,10 +126,29 @@
                 </Grid>
             </Border>
 
-            <!-- Lente y flash -->
-            <Border Grid.Row="1" Style="{StaticResource Tarjeta}" IsEnabled="{Binding ControlConectado}">
+            <!-- Vista previa -->
+            <Border Style="{StaticResource Tarjeta}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource Etiqueta}" Text="LENTE Y FLASH"/>
+                    <DockPanel Margin="0,0,0,8">
+                        <CheckBox DockPanel.Dock="Right" Content="Mostrar" Foreground="{StaticResource Texto}"
+                                  IsChecked="{Binding MostrarPrevia}"/>
+                        <TextBlock Style="{StaticResource Etiqueta}" Text="VISTA PREVIA"/>
+                    </DockPanel>
+                    <Grid Height="310" Background="Black">
+                        <Image Source="{Binding VistaPrevia}" Stretch="Uniform"/>
+                        <TextBlock Text="{Binding MensajePrevia}" Foreground="{StaticResource Texto2}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                   TextWrapping="Wrap" MaxWidth="460"
+                                   Visibility="{Binding SinImagen, Converter={StaticResource BoolAVisible}}"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Cámara: lente, flash, resolución, fps y bitrate -->
+            <Border Style="{StaticResource Tarjeta}" IsEnabled="{Binding ControlConectado}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Etiqueta}" Text="CÁMARA"/>
+
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                         <ItemsControl ItemsSource="{Binding Lentes}">
                             <ItemsControl.ItemsPanel>
@@ -126,15 +165,8 @@
                         <Button Style="{StaticResource Boton}" Margin="16,0,0,0"
                                 Content="{Binding TextoFlash}" Command="{Binding FlashCommand}"/>
                     </StackPanel>
-                </StackPanel>
-            </Border>
 
-            <!-- Video: resolución, fps y bitrate -->
-            <Border Grid.Row="2" Style="{StaticResource Tarjeta}" IsEnabled="{Binding ControlConectado}">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource Etiqueta}" Text="VIDEO"/>
-
-                    <TextBlock Margin="0,10,0,6" Foreground="{StaticResource Texto2}" Text="Resolución"/>
+                    <TextBlock Margin="0,14,0,6" Foreground="{StaticResource Texto2}" Text="Resolución"/>
                     <ItemsControl ItemsSource="{Binding Resoluciones}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
@@ -172,13 +204,14 @@
             </Border>
 
             <!-- Registro de eventos (sirve para ver qué pasa si algo falla) -->
-            <Border Grid.Row="3" Style="{StaticResource Tarjeta}" Margin="0">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Etiqueta}" Text="REGISTRO" Margin="0,0,0,8"/>
-                    <ListBox x:Name="ListaRegistro" ItemsSource="{Binding Registro}" Background="Transparent"
+            <Border Style="{StaticResource Tarjeta}" Margin="0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Etiqueta}" Text="REGISTRO" Margin="0,0,0,8"/>
+                    <ListBox x:Name="ListaRegistro" Height="120" ItemsSource="{Binding Registro}" Background="Transparent"
                              Foreground="{StaticResource Texto2}" BorderThickness="0" FontFamily="Consolas" FontSize="12"/>
-                </DockPanel>
+                </StackPanel>
             </Border>
-        </Grid>
+        </StackPanel>
     </Grid>
+    </ScrollViewer>
 </Window>
