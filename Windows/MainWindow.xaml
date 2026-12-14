@@ -203,6 +203,158 @@
                 </StackPanel>
             </Border>
 
+            <!-- Imagen: enfoque, exposición, balance de blancos -->
+            <Border Style="{StaticResource Tarjeta}" IsEnabled="{Binding ControlConectado}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Etiqueta}" Text="IMAGEN"/>
+
+                    <!-- Enfoque -->
+                    <CheckBox Margin="0,10,0,0" Content="Enfoque automático" Foreground="{StaticResource Texto}"
+                              IsChecked="{Binding EnfoqueAuto}"/>
+                    <Grid Margin="0,8,0,0" IsEnabled="{Binding EnfoqueManualHabilitado}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="90"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Foreground="{StaticResource Texto2}" Text="Distancia (cerca ← → lejos)"/>
+                        <Slider Grid.Column="1" Minimum="0" Maximum="100" VerticalAlignment="Center" Value="{Binding EnfoquePos, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Text=""/>
+                    </Grid>
+
+                    <!-- Exposición -->
+                    <TextBlock Margin="0,14,0,6" Foreground="{StaticResource Texto2}" Text="Exposición"/>
+                    <ItemsControl ItemsSource="{Binding ModosExposicion}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource Opcion}" Content="{Binding Texto}"
+                                        Command="{Binding DataContext.ElegirExposicionCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding Id}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Grid Margin="0,8,0,0" IsEnabled="{Binding EvHabilitado}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="90"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Foreground="{StaticResource Texto2}" Text="Compensación"/>
+                        <Slider Grid.Column="1" Minimum="{Binding EvMin}" Maximum="{Binding EvMax}" TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center" Value="{Binding Ev, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding EvTexto}"/>
+                    </Grid>
+                    <Grid Margin="0,8,0,0" IsEnabled="{Binding ExposicionManualHabilitada}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="90"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Foreground="{StaticResource Texto2}" Text="Sensibilidad (ISO)"/>
+                        <Slider Grid.Column="1" Minimum="{Binding IsoMin}" Maximum="{Binding IsoMax}" VerticalAlignment="Center" Value="{Binding Iso, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding IsoTexto}"/>
+                    </Grid>
+                    <Grid Margin="0,8,0,0" IsEnabled="{Binding ExposicionManualHabilitada}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="90"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Foreground="{StaticResource Texto2}" Text="Obturador"/>
+                        <Slider Grid.Column="1" Minimum="0" Maximum="6" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" Value="{Binding ObturadorIdx, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding ObturadorTexto}"/>
+                    </Grid>
+
+                    <!-- Balance de blancos -->
+                    <CheckBox Margin="0,14,0,0" Content="Balance de blancos automático" Foreground="{StaticResource Texto}"
+                              IsChecked="{Binding WbAuto}"/>
+                    <Grid Margin="0,8,0,0" IsEnabled="{Binding KelvinHabilitado}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="90"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Foreground="{StaticResource Texto2}" Text="Temperatura de color"/>
+                        <Slider Grid.Column="1" Minimum="2500" Maximum="9000" TickFrequency="50" IsSnapToTickEnabled="True" VerticalAlignment="Center" Value="{Binding Kelvin, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding KelvinTexto}"/>
+                    </Grid>
+
+                    <!-- Espejo y estabilización -->
+                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                        <CheckBox Content="Espejo" Foreground="{StaticResource Texto}" IsChecked="{Binding Espejo}"/>
+                        <CheckBox Margin="24,0,0,0" Content="Estabilización (recorta y añade delay)" Foreground="{StaticResource Texto}"
+                                  IsChecked="{Binding Estabilizacion}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Fondo: desenfoque, color o imagen -->
+            <Border Style="{StaticResource Tarjeta}" IsEnabled="{Binding ControlConectado}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Etiqueta}" Text="FONDO"/>
+                    <TextBlock Margin="0,10,0,6" Foreground="{StaticResource Texto2}" Text="Efecto"/>
+                    <ItemsControl ItemsSource="{Binding ModosFondo}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource Opcion}" Content="{Binding Texto}"
+                                        Command="{Binding DataContext.ElegirFondoCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding Id}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Grid Margin="0,8,0,0" IsEnabled="{Binding IntensidadHabilitada}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="90"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Foreground="{StaticResource Texto2}" Text="Intensidad del desenfoque"/>
+                        <Slider Grid.Column="1" Minimum="0" Maximum="100" VerticalAlignment="Center" Value="{Binding Intensidad, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding IntensidadTexto}"/>
+                    </Grid>
+
+                    <StackPanel IsEnabled="{Binding ColorFondoHabilitado}">
+                        <TextBlock Margin="0,12,0,6" Foreground="{StaticResource Texto2}" Text="Color del fondo (el verde sirve para la clave de croma en OBS)"/>
+                        <ItemsControl ItemsSource="{Binding ColoresFondo}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource Opcion}" Content="{Binding Texto}"
+                                        Command="{Binding DataContext.ElegirColorFondoCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding Id}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Style="{StaticResource Boton}" Content="Elegir imagen…" Command="{Binding ElegirImagenFondoCommand}"/>
+                        <TextBlock VerticalAlignment="Center" Foreground="{StaticResource Texto2}" Text="{Binding ImagenFondoTexto}"/>
+                    </StackPanel>
+                    <TextBlock Margin="0,12,0,6" Foreground="{StaticResource Texto2}" Text="Calidad del recorte"/>
+                    <ItemsControl ItemsSource="{Binding CalidadesFondo}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource Opcion}" Content="{Binding Texto}"
+                                        Command="{Binding DataContext.ElegirCalidadFondoCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding Id}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{StaticResource Texto2}" FontSize="12"
+                               Text="Los efectos gastan batería y calientan el iPhone. «Rápida» es lo más ligero; «Equilibrada» recorta mejor el pelo y las manos."/>
+                </StackPanel>
+            </Border>
+
             <!-- Registro de eventos (sirve para ver qué pasa si algo falla) -->
             <Border Style="{StaticResource Tarjeta}" Margin="0">
                 <StackPanel>

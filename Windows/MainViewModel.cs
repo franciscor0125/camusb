@@ -38,7 +38,7 @@ public class RelayCommand : ICommand
 /// Cerebro de la ventana: detecta el iPhone por USB, mantiene el canal de control,
 /// reenvía el video a OBS y expone todo lo que la pantalla muestra.
 /// </summary>
-public class MainViewModel : INotifyPropertyChanged, IDisposable
+public partial class MainViewModel : INotifyPropertyChanged, IDisposable
 {
     // ====================== CONFIGURACIÓN (puertos) ======================
     const int PuertoVideoIphone = 5000;     // puerto de video de la app del iPhone
@@ -207,6 +207,8 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
             Clipboard.SetText("fflags=nobuffer flags=low_delay probesize=32 analyzeduration=0");
             Anotar("Opciones de FFmpeg copiadas al portapapeles");
         });
+
+        IniciarImagenYFondo();   // comandos de imagen y efectos de fondo (MainViewModel.Imagen.cs)
 
         _relay.Mensaje += Anotar;
         _audio.Mensaje += Anotar;
@@ -444,6 +446,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         };
         OrientacionTexto = e.Orientacion == "vertical" ? "Vertical" : e.Orientacion == "horizontal" ? "Horizontal" : "—";
         Mbps = e.Mbps;
+        AplicarEstadoImagen(e);   // enfoque, exposición, balance de blancos y fondo
 
         Lentes.Clear();
         foreach (var l in e.Lentes) Lentes.Add(new OpcionVm { Id = l.Id, Texto = l.Etiqueta, Activa = l.Id == e.Lente });

@@ -13,7 +13,7 @@ import UIKit
 // (SwiftUI) se actualice sola cuando cambian.
 //
 // RECORRIDO DE CADA CUADRO:
-//   cámara → [procesador: aquí irán los efectos en la fase 3] → codificador → red
+//   cámara → [procesador: efectos de fondo] → codificador → red
 // =====================================================================
 
 /// Estados que muestra la píldora de arriba
@@ -92,9 +92,13 @@ final class CameraStreamer: NSObject, ObservableObject,
     private let pendientes = ContadorEnvios()   // paquetes aún sin entregar a la red
     private var descartando = false             // true mientras tiramos cuadros por falta de red
 
-    /// Punto de enganche para la fase 3 (efectos): recibe cada cuadro y devuelve el cuadro a enviar.
-    /// Hoy es nil, es decir, no se hace nada y el camino sigue siendo el más rápido.
+    /// Punto de enganche de los efectos: recibe cada cuadro y devuelve el cuadro a enviar.
+    /// Con el efecto en "ninguno" no hace nada y el camino sigue siendo el más rápido.
     var procesador: ((CVPixelBuffer) -> CVPixelBuffer)? = nil
+
+    /// Ajustes de imagen (enfoque, exposición, balance de blancos...) y efectos de fondo
+    let imagen = ImagenCamara()
+    let efectos = EfectosFondo()
 
     // =================================================================
     // INICIO: recuperar los ajustes guardados
@@ -106,6 +110,13 @@ final class CameraStreamer: NSObject, ObservableObject,
         let f = d.integer(forKey: "fps");  if [24, 30, 60].contains(f) { fps = f }
         let m = d.integer(forKey: "mbps"); if m >= 2 { mbps = min(m, 50) }
         cfgRes = resolucion; cfgFps = fps; cfgBps = mbps * 1_000_000
+
+        // Cuando cambia un ajuste de imagen o de fondo, se avisa a la app de Windows
+        imagen.onCambio = { [weak self] in DispatchQueue.main.async { self?.objectWillChange.send() } }
+        efectos.onCambio = { [weak self] in DispatchQueue.main.async { self?.objectWillChange.send() } }
+        // Los efectos de fondo entran en el recorrido del video (con efecto en "ninguno" no hacen nada)
+        let fondo = efectos
+        procesador = { fondo.procesar($0) }
     }
 
     private func guardar() {
@@ -305,10 +316,7 @@ final class CameraStreamer: NSObject, ObservableObject,
         // La orientación y el espejo se reinician al cambiar de entrada: los reaplicamos
         if let c = salida.connection(with: .video) {
             if c.isVideoOrientationSupported { c.videoOrientation = orientacionSalida }
-            if c.isVideoMirroringSupported {
-                c.automaticallyAdjustsVideoMirroring = false
-                c.isVideoMirrored = false   // el video enviado a OBS nunca va en espejo
-            }
+            imagen.aplicar(a: c)   // espejo y estabilización según lo elegido (por defecto, sin espejo)
         }
         session.commitConfiguration()
 
@@ -320,6 +328,7 @@ final class CameraStreamer: NSObject, ObservableObject,
 
         aplicarZoom(dev, lente.zoom)
         aplicarFormato(dev)
+        imagen.aplicar(a: dev, fps: cfgFps)
         reiniciarCodificador()
 
         let id = lente.id, tieneFlash = dev.hasTorch
@@ -477,10 +486,31 @@ final class CameraStreamer: NSObject, ObservableObject,
         queue.async {
             self.cfgRes = r; self.cfgFps = f; self.cfgBps = b
             if reconfigurarCamara {
-                if let dev = self.dispositivo { self.aplicarFormato(dev) }
+                if let dev = self.dispositivo {
+                    self.aplicarFormato(dev)
+                    self.imagen.aplicar(a: dev, fps: self.cfgFps)   // el formato nuevo puede reiniciar enfoque o exposición
+                }
                 self.reiniciarCodificador()          // se recrea con los fps y bitrate nuevos
             } else if let e = self.enc {
                 self.aplicarBitrate(e)               // el bitrate se cambia en vivo, sin reiniciar nada
+            }
+        }
+    }
+
+    // =================================================================
+    // AJUSTES DE IMAGEN (enfoque, exposición, balance de blancos, espejo...)
+    // =================================================================
+
+    /// Cambia uno o varios ajustes de imagen y los aplica a la cámara activa
+    func ajustarImagen(_ cambio: (inout ValoresImagen) -> Void) {
+        imagen.cambiar(cambio)
+        queue.async {
+            guard let dev = self.dispositivo else { return }
+            self.imagen.aplicar(a: dev, fps: self.cfgFps)
+            if let c = self.salida.connection(with: .video) {
+                self.session.beginConfiguration()
+                self.imagen.aplicar(a: c)
+                self.session.commitConfiguration()
             }
         }
     }
@@ -629,7 +659,7 @@ final class CameraStreamer: NSObject, ObservableObject,
         if pendientes.valor > 2 { descartando = true; return }
         if descartando { descartando = false; forceKey = true }
         guard let original = CMSampleBufferGetImageBuffer(sb) else { return }
-        let px = procesador?(original) ?? original   // aquí entrarán los efectos (fase 3)
+        let px = procesador?(original) ?? original   // efectos de fondo (si están activados)
         let w = CVPixelBufferGetWidth(px), h = CVPixelBufferGetHeight(px)
         // Si cambió el tamaño (al girar el teléfono o cambiar de resolución), recreamos el codificador
         if enc == nil || w != encW || h != encH {

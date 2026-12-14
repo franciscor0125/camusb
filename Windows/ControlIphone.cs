@@ -15,6 +15,37 @@ public class LenteInfo
     public string Etiqueta { get; set; } = "";
 }
 
+/// <summary>Ajustes de imagen de la cámara (enfoque, exposición, balance de blancos...).</summary>
+public class ImagenInfo
+{
+    public bool EnfoqueAuto { get; set; } = true;
+    public double Enfoque { get; set; } = 0.5;            // 0 = cerca, 1 = lejos
+    public bool EnfoqueManualOk { get; set; }
+    public string Exposicion { get; set; } = "auto";      // auto | bloqueada | manual
+    public double Ev { get; set; }
+    public double EvMin { get; set; } = -3;
+    public double EvMax { get; set; } = 3;
+    public double Iso { get; set; } = 100;
+    public double IsoMin { get; set; } = 25;
+    public double IsoMax { get; set; } = 1600;
+    public int Obturador { get; set; } = 60;               // 60 = 1/60 s
+    public bool WbAuto { get; set; } = true;
+    public double Kelvin { get; set; } = 5000;
+    public bool WbManualOk { get; set; }
+    public bool Espejo { get; set; }
+    public bool Estabilizacion { get; set; }
+}
+
+/// <summary>Efecto de fondo activo en el iPhone.</summary>
+public class FondoInfo
+{
+    public string Modo { get; set; } = "ninguno";          // ninguno | desenfoque | color | imagen
+    public double Intensidad { get; set; } = 0.6;           // 0 a 1
+    public string Color { get; set; } = "#00FF00";
+    public string Calidad { get; set; } = "rapida";         // rapida | equilibrada
+    public bool HayImagen { get; set; }
+}
+
 public class EstadoIphone
 {
     public string Tipo { get; set; } = "";
@@ -30,6 +61,8 @@ public class EstadoIphone
     public string Orientacion { get; set; } = "";           // horizontal | vertical
     public double Bateria { get; set; } = -1;               // 0 a 1 (-1 = no se sabe)
     public string Termico { get; set; } = "nominal";        // nominal | fair | serious | critical
+    public ImagenInfo Imagen { get; set; } = new();
+    public FondoInfo Fondo { get; set; } = new();
 }
 
 /// <summary>
