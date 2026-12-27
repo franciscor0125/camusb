@@ -161,6 +161,12 @@ final class ControlServer {
                 if let c = d["color"] as? String, let rgb = ControlServer.colorDesdeHex(c) { f.r = rgb.r; f.g = rgb.g; f.b = rgb.b }
                 if let q = d["calidad"] as? String { f.calidadAlta = (q == "equilibrada") }
             }
+        case "recorte":
+            motor.efectos.cambiar { f in
+                if let r = d["relacion"] as? String, let recorte = Recorte(rawValue: r) { f.recorte = recorte }
+                if let x = d["x"] as? Double { f.desplX = min(1, max(-1, x)) }
+                if let y = d["y"] as? Double { f.desplY = min(1, max(-1, y)) }
+            }
         case "fondoImagen":
             if let b64 = d["datos"] as? String, let datos = Data(base64Encoded: b64) { motor.efectos.fijarImagen(datos) }
 
@@ -233,7 +239,8 @@ final class ControlServer {
                 "modo": fd.modo.rawValue, "intensidad": fd.intensidad,
                 "color": String(format: "#%02X%02X%02X", Int((fd.r * 255).rounded()), Int((fd.g * 255).rounded()), Int((fd.b * 255).rounded())),
                 "calidad": fd.calidadAlta ? "equilibrada" : "rapida", "hayImagen": fd.hayImagen
-            ] as [String: Any]
+            ] as [String: Any],
+            "recorte": ["relacion": fd.recorte.rawValue, "x": fd.desplX, "y": fd.desplY] as [String: Any]
         ]
 
         guard var datos = try? JSONSerialization.data(withJSONObject: estado) else { return }

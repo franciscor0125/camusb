@@ -218,6 +218,41 @@ public partial class MainViewModel
     bool _hayImagenFondo;
     public string ImagenFondoTexto => _hayImagenFondo ? "Imagen cargada" : "Sin imagen";
 
+    // ====================== Encuadre (recorte del cuadro) ======================
+
+    public ObservableCollection<OpcionVm> ModosRecorte { get; } = new();
+    string _recorteRelacion = "original";
+    public bool RecorteHabilitado => _recorteRelacion != "original";
+
+    double _recorteX;   // -100 a 100
+    public double RecorteX
+    {
+        get => _recorteX;
+        set
+        {
+            if (!Set(ref _recorteX, Math.Round(value))) return;
+            OnPropertyChanged(nameof(RecorteXTexto));
+            if (!_actualizando) EnviarLimitado("recorteX", new { cmd = "recorte", x = _recorteX / 100 });
+        }
+    }
+    public string RecorteXTexto => _recorteX == 0 ? "centro" : _recorteX < 0 ? $"izq. {-(int)_recorteX}" : $"der. {(int)_recorteX}";
+
+    double _recorteY;   // -100 a 100
+    public double RecorteY
+    {
+        get => _recorteY;
+        set
+        {
+            if (!Set(ref _recorteY, Math.Round(value))) return;
+            OnPropertyChanged(nameof(RecorteYTexto));
+            if (!_actualizando) EnviarLimitado("recorteY", new { cmd = "recorte", y = _recorteY / 100 });
+        }
+    }
+    public string RecorteYTexto => _recorteY == 0 ? "centro" : _recorteY < 0 ? $"arriba {-(int)_recorteY}" : $"abajo {(int)_recorteY}";
+
+    public ICommand ElegirRecorteCommand { get; private set; } = null!;
+    public ICommand CentrarRecorteCommand { get; private set; } = null!;
+
     public ICommand ElegirExposicionCommand { get; private set; } = null!;
     public ICommand ElegirFondoCommand { get; private set; } = null!;
     public ICommand ElegirColorFondoCommand { get; private set; } = null!;
@@ -235,6 +270,12 @@ public partial class MainViewModel
         ElegirCalidadFondoCommand = new RelayCommand(p => { Tocar("fondoCalidad"); _ = EnviarAsync(new { cmd = "fondo", calidad = p as string }); },
                                                      _ => ControlConectado);
         ElegirImagenFondoCommand = new RelayCommand(_ => ElegirImagenFondo(), _ => ControlConectado);
+        ElegirRecorteCommand = new RelayCommand(p => { Tocar("recorteModo"); _ = EnviarAsync(new { cmd = "recorte", relacion = p as string }); },
+                                                _ => ControlConectado);
+        CentrarRecorteCommand = new RelayCommand(_ =>
+        {
+            RecorteX = 0; RecorteY = 0;   // los deslizadores ya envían el cambio
+        }, _ => ControlConectado && RecorteHabilitado);
     }
 
     /// <summary>Elige una imagen, la reduce y se la manda al iPhone para usarla de fondo.</summary>
@@ -301,6 +342,18 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(KelvinHabilitado));
         OnPropertyChanged(nameof(EvHabilitado));
         OnPropertyChanged(nameof(ExposicionManualHabilitada));
+
+        // ---- Encuadre ----
+        var r = e.Recorte;
+        _recorteRelacion = r.Relacion;
+        if (!Reciente("recorteX")) RecorteX = Math.Round(r.X * 100);
+        if (!Reciente("recorteY")) RecorteY = Math.Round(r.Y * 100);
+        Reconstruir(ModosRecorte, new[]
+        {
+            ("original", "Original"), ("1:1", "1:1  Cuadrado"), ("4:5", "4:5"), ("4:3", "4:3"),
+            ("3:4", "3:4"), ("9:16", "9:16  Vertical"), ("16:9", "16:9")
+        }, _recorteRelacion);
+        OnPropertyChanged(nameof(RecorteHabilitado));
 
         // ---- Fondo ----
         _fondoModo = f.Modo;

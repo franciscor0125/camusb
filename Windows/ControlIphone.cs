@@ -46,6 +46,14 @@ public class FondoInfo
     public bool HayImagen { get; set; }
 }
 
+/// <summary>Forma del cuadro que se envía a OBS (original, 1:1, 9:16...).</summary>
+public class RecorteInfo
+{
+    public string Relacion { get; set; } = "original";
+    public double X { get; set; }     // -1 a 1
+    public double Y { get; set; }     // -1 a 1
+}
+
 public class EstadoIphone
 {
     public string Tipo { get; set; } = "";
@@ -63,6 +71,7 @@ public class EstadoIphone
     public string Termico { get; set; } = "nominal";        // nominal | fair | serious | critical
     public ImagenInfo Imagen { get; set; } = new();
     public FondoInfo Fondo { get; set; } = new();
+    public RecorteInfo Recorte { get; set; } = new();
 }
 
 /// <summary>

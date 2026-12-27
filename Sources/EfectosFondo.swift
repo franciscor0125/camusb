@@ -5,8 +5,9 @@ import Vision
 import UIKit
 
 // =====================================================================
-// EfectosFondo.swift  (NUEVO)
-// Efectos de fondo en tiempo real: desenfoque, color sólido o imagen.
+// EfectosFondo.swift
+// Efectos de video en tiempo real: fondo (desenfoque, color sólido o imagen)
+// y recorte del cuadro (cuadrado 1:1, 4:5, 9:16, etc.).
 //
 // Cómo funciona, para cada cuadro de la cámara:
 //   1) Vision detecta a la persona y genera una "máscara" (blanco = persona, negro = fondo).
@@ -19,12 +20,40 @@ import UIKit
 
 enum ModoFondo: String { case ninguno, desenfoque, color, imagen }
 
+/// Forma del cuadro que se envía a OBS (el valor es el texto que se usa en el protocolo)
+enum Recorte: String {
+    case original = "original"
+    case cuadrado = "1:1"
+    case cuatroCinco = "4:5"
+    case cuatroTres = "4:3"
+    case tresCuatro = "3:4"
+    case nueveDieciseis = "9:16"
+    case dieciseisNueve = "16:9"
+
+    /// Ancho dividido entre alto (nil = no se recorta)
+    var relacion: Double? {
+        switch self {
+        case .original:       return nil
+        case .cuadrado:       return 1
+        case .cuatroCinco:    return 4.0 / 5
+        case .cuatroTres:     return 4.0 / 3
+        case .tresCuatro:     return 3.0 / 4
+        case .nueveDieciseis: return 9.0 / 16
+        case .dieciseisNueve: return 16.0 / 9
+        }
+    }
+}
+
 struct ConfigFondo {
     var modo: ModoFondo = .ninguno
     var intensidad = 0.6               // 0 a 1: fuerza del desenfoque
     var r = 0.0, g = 1.0, b = 0.0      // color sólido (verde de croma por defecto)
     var calidadAlta = false            // false = rápida, true = equilibrada (recorta mejor, gasta más)
     var hayImagen = false              // ya se recibió una imagen de fondo
+    // ---- Recorte del cuadro ----
+    var recorte: Recorte = .original
+    var desplX = 0.0                   // -1 = pegado a la izquierda, 0 = centrado, 1 = pegado a la derecha
+    var desplY = 0.0                   // -1 = pegado arriba, 0 = centrado, 1 = pegado abajo
 }
 
 final class EfectosFondo {
@@ -68,20 +97,43 @@ final class EfectosFondo {
 
     func procesar(_ px: CVPixelBuffer) -> CVPixelBuffer {
         let c = leer()
-        guard c.modo != .ninguno else { return px }   // sin efecto: el cuadro pasa intacto
+        let hayEfecto = c.modo != .ninguno
+        guard hayEfecto || c.recorte != .original else { return px }   // nada que hacer: el cuadro pasa intacto
 
-        // 1) Máscara de la persona
+        let frente = CIImage(cvPixelBuffer: px)
+        let ancho = frente.extent.width, alto = frente.extent.height
+
+        // 1) Fondo (si hay efecto). Si algo falla, se sigue con el cuadro sin efecto.
+        var resultado = frente
+        if hayEfecto, let compuesta = componerFondo(frente, px, c) { resultado = compuesta }
+
+        // 2) Recorte (si hay)
+        var anchoSalida = Int(ancho), altoSalida = Int(alto)
+        if let r = rectanguloRecorte(c, ancho, alto) {
+            resultado = resultado.cropped(to: r).transformed(by: CGAffineTransform(translationX: -r.minX, y: -r.minY))
+            anchoSalida = Int(r.width); altoSalida = Int(r.height)
+        } else if !hayEfecto {
+            return px   // el recorte pedido es del mismo tamaño que el cuadro: no hay nada que hacer
+        }
+
+        guard let salida = nuevoBuffer(anchoSalida, altoSalida) else { return px }
+        contexto.render(resultado, to: salida)
+        return salida
+    }
+
+    /// Detecta a la persona y la pone sobre el fondo elegido. Devuelve nil si no pudo.
+    private func componerFondo(_ frente: CIImage, _ px: CVPixelBuffer, _ c: ConfigFondo) -> CIImage? {
+        let ancho = frente.extent.width, alto = frente.extent.height
+
+        // Máscara de la persona
         if calidadAplicada != c.calidadAlta {
             peticion = VNGeneratePersonSegmentationRequest()
             peticion.qualityLevel = c.calidadAlta ? .balanced : .fast
             peticion.outputPixelFormat = kCVPixelFormatType_OneComponent8
             calidadAplicada = c.calidadAlta
         }
-        do { try manejador.perform([peticion], on: px) } catch { return px }
-        guard let bufferMascara = peticion.results?.first?.pixelBuffer else { return px }
-
-        let frente = CIImage(cvPixelBuffer: px)
-        let ancho = frente.extent.width, alto = frente.extent.height
+        do { try manejador.perform([peticion], on: px) } catch { return nil }
+        guard let bufferMascara = peticion.results?.first?.pixelBuffer else { return nil }
 
         var mascara = CIImage(cvPixelBuffer: bufferMascara)
         mascara = mascara.transformed(by: CGAffineTransform(scaleX: ancho / mascara.extent.width,
@@ -89,7 +141,7 @@ final class EfectosFondo {
         // Un poco de suavizado en los bordes para que no se vea "recortado con tijera"
         mascara = mascara.clampedToExtent().applyingGaussianBlur(sigma: 1.5).cropped(to: frente.extent)
 
-        // 2) Fondo nuevo
+        // Fondo nuevo
         let fondo: CIImage
         switch c.modo {
         case .desenfoque:
@@ -104,18 +156,33 @@ final class EfectosFondo {
         case .imagen:
             fondo = imagenAjustada(ancho, alto) ?? CIImage(color: CIColor.black).cropped(to: frente.extent)
         case .ninguno:
-            return px
+            return nil
         }
 
-        // 3) Persona (cuadro original) sobre el fondo nuevo, usando la máscara
-        let resultado = frente.applyingFilter("CIBlendWithMask", parameters: [
+        // Persona (cuadro original) sobre el fondo nuevo, usando la máscara
+        return frente.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: fondo,
             kCIInputMaskImageKey: mascara
         ])
+    }
 
-        guard let salida = nuevoBuffer(Int(ancho), Int(alto)) else { return px }
-        contexto.render(resultado, to: salida)
-        return salida
+    /// Calcula qué parte del cuadro se conserva para lograr la forma pedida (cuadrado, 9:16...).
+    /// Devuelve nil si no hay recorte o si la forma pedida ya es la del cuadro.
+    private func rectanguloRecorte(_ c: ConfigFondo, _ ancho: CGFloat, _ alto: CGFloat) -> CGRect? {
+        guard let a = c.recorte.relacion else { return nil }
+        var cw = ancho, ch = alto
+        if CGFloat(a) < ancho / alto { cw = alto * CGFloat(a) } else { ch = ancho / CGFloat(a) }
+        // Medidas múltiplos de 8: al codificador de video le gustan más
+        cw = (cw / 8).rounded(.down) * 8
+        ch = (ch / 8).rounded(.down) * 8
+        guard cw >= 64, ch >= 64 else { return nil }
+        if cw >= ancho - 8 && ch >= alto - 8 { return nil }
+
+        let sobraX = ancho - cw, sobraY = alto - ch
+        let x = (sobraX / 2 * CGFloat(1 + c.desplX)).rounded()
+        let yDesdeArriba = (sobraY / 2 * CGFloat(1 + c.desplY)).rounded()
+        // CoreImage cuenta el eje vertical desde abajo
+        return CGRect(x: x, y: alto - yDesdeArriba - ch, width: cw, height: ch)
     }
 
     /// La imagen de fondo, agrandada para cubrir todo el cuadro (recortando lo que sobre)

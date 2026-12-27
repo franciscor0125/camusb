@@ -39,7 +39,7 @@
             <Setter Property="Foreground" Value="{StaticResource Texto}"/>
             <Setter Property="Background" Value="{StaticResource Chip}"/>
             <Setter Property="Padding" Value="16,8"/>
-            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Margin" Value="0,0,8,6"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -70,6 +70,50 @@
                     <Setter Property="Foreground" Value="{StaticResource AcentoOscuro}"/>
                 </DataTrigger>
             </Style.Triggers>
+        </Style>
+
+        <!-- Pestañas: botones redondeados que saltan de línea si no caben (como los paneles de OBS) -->
+        <Style x:Key="Pestanas" TargetType="TabControl">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabControl">
+                        <Grid SnapsToDevicePixels="True" KeyboardNavigation.TabNavigation="Local">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TabPanel Grid.Row="0" IsItemsHost="True" Margin="0,0,0,8" Background="Transparent"/>
+                            <ContentPresenter Grid.Row="1" ContentSource="SelectedContent"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Pestana" TargetType="TabItem">
+            <Setter Property="Foreground" Value="{StaticResource Texto2}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="caja" Background="{StaticResource Chip}" CornerRadius="14" Padding="14,7" Margin="0,0,6,6">
+                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="caja" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="caja" Property="Background" Value="{StaticResource Acento}"/>
+                                <Setter Property="Foreground" Value="{StaticResource AcentoOscuro}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
     </Application.Resources>
