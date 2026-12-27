@@ -9,21 +9,48 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       # ---- Cámara virtual: se compila «softcam» (MIT) y su DLL se mete dentro de CamUSB.exe ----
-      # continue-on-error: si este paso falla, la app se genera igual, solo que sin cámara virtual.
-      - name: Preparar MSBuild
-        continue-on-error: true
-        uses: microsoft/setup-msbuild@v2
-      - name: Compilar la cámara virtual (softcam)
+      # continue-on-error: si estos pasos fallan, la app se genera igual, solo que sin cámara virtual.
+      - name: Descargar softcam
         continue-on-error: true
         shell: bash
         run: |
           git clone --depth 1 https://github.com/tshino/softcam softcam-src
-          cd softcam-src
           # El nombre con el que aparecerá la cámara en OBS, TikTok, etc.
-          grep -rl 'L"DirectShow Softcam"' src | xargs sed -i 's/L"DirectShow Softcam"/L"CamUSB iPhone"/g'
-          msbuild softcam.sln -p:Configuration=Release -p:Platform=x64 -m
-          cp dist/bin/x64/softcam.dll ../Windows/softcam.dll
-          ls -la ../Windows/softcam.dll
+          grep -rl 'L"DirectShow Softcam"' softcam-src/src | xargs sed -i 's/L"DirectShow Softcam"/L"CamUSB iPhone"/g' || true
+      - name: Compilar la cámara virtual (softcam)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # Buscamos MSBuild de Visual Studio con vswhere (no depende del PATH)
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
+          Write-Host "MSBuild: $msbuild"
+          if (-not $msbuild) { throw "No encontré MSBuild" }
+          Set-Location softcam-src
+          # Se prueba primero con la configuración del proyecto y, si falla, con otras versiones de las herramientas de C++
+          $ok = $false
+          foreach ($ts in @('', 'v143', 'v145', 'v142')) {
+            $params = @('softcam.sln', '-restore', '-p:Configuration=Release', '-p:Platform=x64', '-m')
+            if ($ts) { $params += "-p:PlatformToolset=$ts" }
+            Write-Host "=== Intento con herramientas '$ts' ==="
+            & $msbuild @params *>&1 | Tee-Object -FilePath ..\softcam-build.log -Append
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+          }
+          if (-not $ok) { throw "MSBuild falló en todos los intentos (mira el registro)" }
+          # La DLL queda en dist\bin\x64
+          $dll = Get-ChildItem -Recurse -Filter softcam.dll | Where-Object { $_.FullName -like '*dist*x64*' } | Select-Object -First 1
+          if (-not $dll) { $dll = Get-ChildItem -Recurse -Filter softcam.dll | Where-Object { $_.FullName -like '*x64*' } | Select-Object -First 1 }
+          if (-not $dll) { throw "No encontré softcam.dll después de compilar" }
+          Write-Host "DLL: $($dll.FullName)"
+          Copy-Item $dll.FullName ..\Windows\softcam.dll
+      # Se guarda el registro de la compilación para poder revisarlo si algo falla
+      - name: Guardar registro de la cámara virtual
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registro-camara-virtual
+          path: softcam-build.log
+          if-no-files-found: ignore
 
       # Genera un único CamUSB.exe que ya trae .NET incluido (no hay que instalar nada más)
       - name: Publicar app de Windows
