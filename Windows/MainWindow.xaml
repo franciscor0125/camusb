@@ -395,6 +395,57 @@
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>
+                    <TabItem Header="Cámara virtual">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+                            <StackPanel>
+                                <Border Style="{StaticResource Tarjeta}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Etiqueta}" Text="CÁMARA VIRTUAL"/>
+                                        <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{StaticResource Texto2}"
+                                                   Text="El iPhone aparece como una cámara de Windows llamada «CamUSB iPhone». Se elige directamente en OBS (Dispositivo de captura de vídeo), TikTok LIVE Studio, Zoom, Chrome... sin enlaces."/>
+                                        <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{StaticResource EnVivo}" Text="{Binding CamVAviso}"/>
+
+                                        <TextBlock Margin="0,16,0,6" FontWeight="SemiBold" Text="1. Instalar (una sola vez)"/>
+                                        <WrapPanel>
+                                            <Button Style="{StaticResource Boton}" Content="Instalar cámara virtual" Command="{Binding InstalarCamVCommand}"/>
+                                            <Button Style="{StaticResource Boton}" Content="Desinstalar" Command="{Binding DesinstalarCamVCommand}"/>
+                                        </WrapPanel>
+                                        <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{StaticResource Texto2}" FontSize="12"
+                                                   Text="Windows pedirá permiso de administrador."/>
+
+                                        <TextBlock Margin="0,16,0,6" FontWeight="SemiBold" Text="2. Tamaño de la imagen"/>
+                                        <ItemsControl ItemsSource="{Binding TamanosCamV}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Style="{StaticResource Opcion}" Content="{Binding Texto}"
+                                                            Command="{Binding DataContext.ElegirTamanoCamVCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding Id}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <TextBlock Margin="0,16,0,6" FontWeight="SemiBold" Text="3. Activar"/>
+                                        <Button Style="{StaticResource Boton}" HorizontalAlignment="Left"
+                                                Content="{Binding TextoBotonCamV}" Command="{Binding AlternarCamVCommand}"/>
+                                        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{Binding CamVTexto}"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Tarjeta}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Etiqueta}" Text="CÓMO USARLA"/>
+                                        <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{StaticResource Texto2}"
+                                                   Text="1. Deja esta app abierta, con la cámara virtual activada y la transmisión iniciada.&#10;2. En OBS: Fuentes → + → Dispositivo de captura de vídeo → elige «CamUSB iPhone».&#10;3. En TikTok LIVE Studio, Zoom, Teams o Chrome: elige «CamUSB iPhone» como cámara.&#10;&#10;Si la cámara no aparece en una app que ya estaba abierta, ciérrala y ábrela de nuevo."/>
+                                        <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{StaticResource Texto2}" FontSize="12"
+                                                   Text="Limitaciones: solo hay una cámara virtual a la vez; la ven las apps que usan DirectShow (OBS, Chrome y la mayoría de apps de videollamada), no las de 32 bits; y lleva solo imagen: el micrófono del iPhone sigue entrando por OBS (pestaña Audio). Usa FFmpeg para decodificar, así que gasta algo de procesador."/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
                     <TabItem Header="Audio">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
                             <StackPanel>

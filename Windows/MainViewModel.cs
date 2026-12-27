@@ -209,6 +209,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         });
 
         IniciarImagenYFondo();   // comandos de imagen y efectos de fondo (MainViewModel.Imagen.cs)
+        IniciarCamaraVirtual();  // cámara virtual de Windows (MainViewModel.CamaraVirtual.cs)
 
         _relay.Mensaje += Anotar;
         _audio.Mensaje += Anotar;
@@ -597,6 +598,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         CerrarUpstream();
         try { _audioUp?.Dispose(); } catch { }
         _previa.Dispose();
+        _camV.Dispose();
         _control?.Dispose();
         _relay.Dispose();
         _audio.Dispose();

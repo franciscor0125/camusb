@@ -23,7 +23,7 @@ public class VistaPreviaFfmpeg : IDisposable
     public event Action? Terminado;              // FFmpeg se cerró solo
 
     /// <summary>Busca ffmpeg.exe: junto a la app, en el acceso directo de winget o en el PATH.</summary>
-    static string BuscarFfmpeg()
+    public static string BuscarFfmpeg()
     {
         var junto = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
         if (File.Exists(junto)) return junto;
