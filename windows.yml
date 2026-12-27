@@ -8,6 +8,23 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      # ---- Cámara virtual: se compila «softcam» (MIT) y su DLL se mete dentro de CamUSB.exe ----
+      # continue-on-error: si este paso falla, la app se genera igual, solo que sin cámara virtual.
+      - name: Preparar MSBuild
+        continue-on-error: true
+        uses: microsoft/setup-msbuild@v2
+      - name: Compilar la cámara virtual (softcam)
+        continue-on-error: true
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/tshino/softcam softcam-src
+          cd softcam-src
+          # El nombre con el que aparecerá la cámara en OBS, TikTok, etc.
+          grep -rl 'L"DirectShow Softcam"' src | xargs sed -i 's/L"DirectShow Softcam"/L"CamUSB iPhone"/g'
+          msbuild softcam.sln -p:Configuration=Release -p:Platform=x64 -m
+          cp dist/bin/x64/softcam.dll ../Windows/softcam.dll
+          ls -la ../Windows/softcam.dll
+
       # Genera un único CamUSB.exe que ya trae .NET incluido (no hay que instalar nada más)
       - name: Publicar app de Windows
         run: dotnet publish Windows/CamUSB.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o salida
