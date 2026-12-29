@@ -20,6 +20,9 @@ import UIKit
 
 enum ModoFondo: String { case ninguno, desenfoque, color, imagen }
 
+/// Qué tan bien se recorta a la persona (más calidad = mejor recorte, pero más calor y más carga)
+enum CalidadRecorte: String { case rapida, equilibrada, alta }
+
 /// Forma del cuadro que se envía a OBS (el valor es el texto que se usa en el protocolo)
 enum Recorte: String {
     case original = "original"
@@ -48,7 +51,7 @@ struct ConfigFondo {
     var modo: ModoFondo = .ninguno
     var intensidad = 0.6               // 0 a 1: fuerza del desenfoque
     var r = 0.0, g = 1.0, b = 0.0      // color sólido (verde de croma por defecto)
-    var calidadAlta = false            // false = rápida, true = equilibrada (recorta mejor, gasta más)
+    var calidad: CalidadRecorte = .rapida
     var hayImagen = false              // ya se recibió una imagen de fondo
     // ---- Recorte del cuadro ----
     var recorte: Recorte = .original
@@ -63,10 +66,10 @@ final class EfectosFondo {
     var onCambio: (() -> Void)?
 
     // Cosas de uso interno (solo se tocan desde el hilo de la cámara)
-    private let contexto = CIContext()
+    private let contexto = CIContext(options: [.cacheIntermediates: false])   // no guarda imágenes intermedias: menos memoria
     private let manejador = VNSequenceRequestHandler()
     private var peticion = VNGeneratePersonSegmentationRequest()
-    private var calidadAplicada: Bool?
+    private var calidadAplicada: CalidadRecorte?
     private var piscina: CVPixelBufferPool?
     private var piscinaAncho = 0, piscinaAlto = 0
 
@@ -126,11 +129,15 @@ final class EfectosFondo {
         let ancho = frente.extent.width, alto = frente.extent.height
 
         // Máscara de la persona
-        if calidadAplicada != c.calidadAlta {
+        if calidadAplicada != c.calidad {
             peticion = VNGeneratePersonSegmentationRequest()
-            peticion.qualityLevel = c.calidadAlta ? .balanced : .fast
+            switch c.calidad {
+            case .rapida:      peticion.qualityLevel = .fast
+            case .equilibrada: peticion.qualityLevel = .balanced
+            case .alta:        peticion.qualityLevel = .accurate   // el modelo más preciso de Vision
+            }
             peticion.outputPixelFormat = kCVPixelFormatType_OneComponent8
-            calidadAplicada = c.calidadAlta
+            calidadAplicada = c.calidad
         }
         do { try manejador.perform([peticion], on: px) } catch { return nil }
         guard let bufferMascara = peticion.results?.first?.pixelBuffer else { return nil }
@@ -138,8 +145,13 @@ final class EfectosFondo {
         var mascara = CIImage(cvPixelBuffer: bufferMascara)
         mascara = mascara.transformed(by: CGAffineTransform(scaleX: ancho / mascara.extent.width,
                                                              y: alto / mascara.extent.height))
-        // Un poco de suavizado en los bordes para que no se vea "recortado con tijera"
-        mascara = mascara.clampedToExtent().applyingGaussianBlur(sigma: 1.5).cropped(to: frente.extent)
+        // Suavizado de bordes para que no se vea "recortado con tijera": menos suavizado cuanto más calidad
+        let suavizado: Double = c.calidad == .alta ? 0.8 : (c.calidad == .equilibrada ? 1.5 : 2.0)
+        mascara = mascara.clampedToExtent().applyingGaussianBlur(sigma: suavizado).cropped(to: frente.extent)
+        if c.calidad == .alta {
+            // Bordes más definidos: se sube el contraste de la máscara (lo claro más claro, lo oscuro más oscuro)
+            mascara = mascara.applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: 1.6])
+        }
 
         // Fondo nuevo
         let fondo: CIImage

@@ -1,4 +1,3 @@
-using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -14,15 +13,10 @@ public partial class MainWindow : Window
         _vm = new MainViewModel();
         DataContext = _vm;
 
-        // Cada línea nueva del registro se muestra al final de la lista
-        ((INotifyCollectionChanged)ListaRegistro.Items).CollectionChanged += (_, _) =>
-        {
-            try { if (ListaRegistro.Items.Count > 0) ListaRegistro.ScrollIntoView(ListaRegistro.Items[^1]); }
-            catch { /* la pestaña Registro aún no se ha mostrado: se ignora */ }
-        };
-
         // La disposición cambia según el ancho de la ventana
         SizeChanged += (_, _) => AjustarDisposicion();
+        // Con la ventana minimizada se pausa la vista previa para no gastar procesador
+        StateChanged += (_, _) => _vm.VentanaVisible = WindowState != WindowState.Minimized;
         Loaded += (_, _) => { AjustarDisposicion(); _vm.Iniciar(); };
         Closed += (_, _) => _vm.Dispose();
     }

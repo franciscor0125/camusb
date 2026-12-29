@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -15,7 +16,7 @@ public class OpcionVm
 {
     public string Id { get; init; } = "";
     public string Texto { get; init; } = "";
-    public bool Activa { get; init; }          // se pinta de azul
+    public bool Activa { get; init; }               // se pinta de azul
     public bool Habilitada { get; init; } = true;   // false = apagado (el iPhone no lo soporta)
 }
 
@@ -44,19 +45,15 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     const int PuertoVideoIphone = 5000;     // puerto de video de la app del iPhone
     const int PuertoControlIphone = 5001;   // puerto de control de la app del iPhone
     const int PuertoLocalObs = 5000;        // puerto local al que se conecta OBS: tcp://127.0.0.1:5000
-    const int PuertoAudioIphone = 5002;     // puerto de audio de la app del iPhone
-    const int PuertoLocalAudio = 5002;      // puerto local del audio para OBS: tcp://127.0.0.1:5002
 
     // ====================== Estado interno ======================
     readonly Dispatcher _ui = Application.Current.Dispatcher;
     readonly CancellationTokenSource _cts = new();
     readonly RelayVideo _relay = new();
-    readonly AudioRelay _audio = new();
     readonly VistaPreviaFfmpeg _previa = new();
-    TcpClient? _audioUp;                             // conexión de audio con el iPhone
-    bool _audioConectado;
     readonly byte[] _bufferUi = new byte[VistaPreviaFfmpeg.Ancho * VistaPreviaFfmpeg.Alto * 3];
     int _pintando;                                   // 1 mientras la ventana dibuja un cuadro
+    bool _previaActiva;                              // FFmpeg de la vista previa está corriendo
     readonly List<DispositivoUsb> _vistos = new();   // iPhones conectados por USB
     DispositivoUsb? _dispositivo;                    // el que estamos usando
     CancellationTokenSource? _sesion;                // vive mientras usemos ese iPhone
@@ -69,11 +66,11 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     bool _actualizando;                              // true mientras copiamos el estado a la pantalla
     long _bytesAnteriores;
     readonly DispatcherTimer _reloj = new() { Interval = TimeSpan.FromSeconds(1) };
-    readonly DispatcherTimer _relojNivel = new() { Interval = TimeSpan.FromMilliseconds(80) };
 
-    static readonly Brush Verde = new SolidColorBrush(Color.FromRgb(0x25, 0xD3, 0x66));
-    static readonly Brush Gris = new SolidColorBrush(Color.FromRgb(0x5B, 0x7C, 0x88));
-    static readonly Brush Rojo = new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x30));
+    static readonly Brush Verde = Congelado(0x2B, 0xDB, 0x7A);
+    static readonly Brush Gris = Congelado(0x7A, 0x9A, 0xA6);
+    static readonly Brush Rojo = Congelado(0xFF, 0x4D, 0x42);
+    static Brush Congelado(byte r, byte g, byte b) { var p = new SolidColorBrush(Color.FromRgb(r, g, b)); p.Freeze(); return p; }
 
     // ====================== Lo que muestra la ventana ======================
     string _estadoUsb = "Buscando iPhone por USB…";
@@ -99,10 +96,16 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public string TemperaturaTexto { get => _temperaturaTexto; set => Set(ref _temperaturaTexto, value); }
     string _orientacionTexto = "—";
     public string OrientacionTexto { get => _orientacionTexto; set => Set(ref _orientacionTexto, value); }
+    string _formatoTexto = "—";
+    public string FormatoTexto { get => _formatoTexto; set => Set(ref _formatoTexto, value); }
     string _videoTexto = "Sin video";
     public string VideoTexto { get => _videoTexto; set => Set(ref _videoTexto, value); }
     string _obsTexto = "ninguno conectado";
     public string ObsTexto { get => _obsTexto; set => Set(ref _obsTexto, value); }
+
+    /// <summary>Último aviso de la app (reemplaza a la ventana de registro): una sola línea al pie de la ventana.</summary>
+    string _ultimoAviso = "";
+    public string UltimoAviso { get => _ultimoAviso; set => Set(ref _ultimoAviso, value); }
 
     // ---- Vista previa ----
     /// <summary>Imagen que se dibuja en la ventana (se reutiliza: solo cambian sus píxeles).</summary>
@@ -120,46 +123,16 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public bool MostrarPrevia
     {
         get => _mostrarPrevia;
-        set
-        {
-            if (!Set(ref _mostrarPrevia, value)) return;
-            if (!_quiereTransmitir) return;
-            if (value) IniciarPrevia(); else DetenerPrevia();
-        }
+        set { if (Set(ref _mostrarPrevia, value)) ActualizarPrevia(); }
     }
 
-    // ---- Audio ----
-    bool _audioActivo = true;
-    public bool AudioActivo
+    // Con la ventana minimizada no se decodifica la vista previa (ahorra procesador)
+    bool _ventanaVisible = true;
+    public bool VentanaVisible
     {
-        get => _audioActivo;
-        set
-        {
-            if (!Set(ref _audioActivo, value)) return;
-            if (!value) { try { _audioUp?.Dispose(); } catch { } }   // cortamos el audio al instante
-            OnPropertyChanged(nameof(AudioTexto));
-        }
+        get => _ventanaVisible;
+        set { if (Set(ref _ventanaVisible, value)) ActualizarPrevia(); }
     }
-
-    double _retrasoAudio = 300;
-    public double RetrasoAudio
-    {
-        get => _retrasoAudio;
-        set
-        {
-            if (!Set(ref _retrasoAudio, Math.Round(value))) return;
-            _audio.RetrasoMs = (int)_retrasoAudio;
-            OnPropertyChanged(nameof(RetrasoAudioTexto));
-        }
-    }
-    public string RetrasoAudioTexto => $"{(int)_retrasoAudio} ms";
-
-    double _nivelAudio;
-    public double NivelAudio { get => _nivelAudio; set => Set(ref _nivelAudio, value); }
-
-    public string AudioTexto => !_audioActivo ? "Audio desactivado"
-        : _audioConectado ? "Recibiendo audio del iPhone"
-        : "Se activa al iniciar la transmisión";
 
     public string TextoBotonTransmision => _quiereTransmitir ? "Detener transmisión" : "Iniciar transmisión";
     public bool Transmitiendo => _quiereTransmitir;
@@ -175,7 +148,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             if (!Set(ref _mbps, Math.Round(value))) return;
             OnPropertyChanged(nameof(MbpsTexto));
-            if (!_actualizando && ControlConectado) _ = EnviarAsync(new { cmd = "bitrate", valor = (int)_mbps });
+            if (!_actualizando && ControlConectado) EnviarLimitado("mbps", new { cmd = "bitrate", valor = (int)_mbps });
         }
     }
     public string MbpsTexto => $"{(int)_mbps} Mbps";
@@ -183,7 +156,6 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public ObservableCollection<OpcionVm> Lentes { get; } = new();
     public ObservableCollection<OpcionVm> Resoluciones { get; } = new();
     public ObservableCollection<OpcionVm> FpsOpciones { get; } = new();
-    public ObservableCollection<string> Registro { get; } = new();
 
     // ====================== Comandos (botones) ======================
     public ICommand AlternarTransmisionCommand { get; }
@@ -209,17 +181,15 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         });
 
         IniciarImagenYFondo();   // comandos de imagen y efectos de fondo (MainViewModel.Imagen.cs)
-        IniciarCamaraVirtual();  // cámara virtual de Windows (MainViewModel.CamaraVirtual.cs)
 
         _relay.Mensaje += Anotar;
-        _audio.Mensaje += Anotar;
-        _audio.RetrasoMs = (int)_retrasoAudio;
         _previa.Mensaje += Anotar;
         _previa.CuadroListo += AlLlegarCuadro;
         _previa.Terminado += () => _ui.BeginInvoke(() =>
         {
+            _previaActiva = false;
             HayImagen = false;
-            if (_quiereTransmitir && _mostrarPrevia) MensajePrevia = "La vista previa se detuvo (mira el registro)";
+            if (_quiereTransmitir && _mostrarPrevia && _ventanaVisible) MensajePrevia = "La vista previa se detuvo";
         });
         _relay.ClientesCambiaron += n => _ui.BeginInvoke(() => ObsTexto = n == 0 ? "ninguno conectado" : $"{n} conexión(es) de video");
     }
@@ -237,24 +207,6 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             Anotar($"No pude abrir el puerto {PuertoLocalObs} (¿sigue abierto iproxy?): {ex.Message}");
         }
 
-        try
-        {
-            _audio.IniciarServidor(PuertoLocalAudio);
-            Anotar($"Audio listo para OBS en tcp://127.0.0.1:{PuertoLocalAudio} (formato wav)");
-        }
-        catch (Exception ex)
-        {
-            Anotar($"No pude abrir el puerto {PuertoLocalAudio} para el audio: {ex.Message}");
-        }
-
-        // Medidor de nivel del audio: sube con el sonido y baja poco a poco
-        _relojNivel.Tick += (_, _) =>
-        {
-            double nuevo = Math.Sqrt(_audio.TomarPico() / 32768.0) * 100;
-            NivelAudio = Math.Max(nuevo, NivelAudio * 0.85);
-        };
-        _relojNivel.Start();
-
         _ = UsbMux.EscucharAsync(
             d => _ui.BeginInvoke(() => AlConectarUsb(d)),
             id => _ui.BeginInvoke(() => AlDesconectarUsb(id)),
@@ -267,7 +219,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             long total = Interlocked.Read(ref _relay.BytesTotales);
             double mbps = (total - _bytesAnteriores) * 8 / 1_000_000.0;
             _bytesAnteriores = total;
-            VideoTexto = mbps > 0.05 ? $"Video: {mbps:0.0} Mbps" : "Sin video";
+            VideoTexto = mbps > 0.05 ? $"Recibiendo {mbps:0.0} Mbps" : "Sin video";
         };
         _reloj.Start();
     }
@@ -278,7 +230,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (_vistos.Any(x => x.Id == d.Id)) return;
         _vistos.Add(d);
-        Anotar($"iPhone detectado por USB ({d.Serial})");
+        Anotar("iPhone detectado por USB");
         if (_dispositivo == null) Usar(d);
     }
 
@@ -307,7 +259,6 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         PuntoUsb = Verde;
         _sesion = new CancellationTokenSource();
         _ = SupervisarControlAsync(d, _sesion.Token);
-        _ = SupervisarAudioAsync(d, _sesion.Token);
     }
 
     // ====================== Canal de control ======================
@@ -346,46 +297,29 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    // ====================== Audio ======================
+    // ====================== Vista previa ======================
 
-    /// <summary>
-    /// Mientras se transmite y el audio está activado, mantiene abierta la conexión de audio con el iPhone
-    /// (eso enciende su micrófono). Si no, la cierra.
-    /// </summary>
-    async Task SupervisarAudioAsync(DispositivoUsb d, CancellationToken ct)
+    /// <summary>La vista previa corre solo si se está transmitiendo, está activada y la ventana no está minimizada.</summary>
+    void ActualizarPrevia()
     {
-        while (!ct.IsCancellationRequested)
-        {
-            if (_audioActivo && _quiereTransmitir && ControlConectado)
-            {
-                TcpClient? up = null;
-                try
-                {
-                    up = await UsbMux.ConectarAsync(d.Id, PuertoAudioIphone, ct);
-                    _audioUp = up;
-                    _ui.BeginInvoke(() => { _audioConectado = true; OnPropertyChanged(nameof(AudioTexto)); });
-                    await _audio.LeerAsync(up, ct);
-                }
-                catch (OperationCanceledException) { break; }
-                catch { /* el iPhone aún no abrió el puerto: se reintenta */ }
-                finally
-                {
-                    up?.Dispose();
-                    _audioUp = null;
-                    _ui.BeginInvoke(() => { _audioConectado = false; OnPropertyChanged(nameof(AudioTexto)); });
-                }
-            }
-            try { await Task.Delay(1000, ct); } catch { break; }
-        }
+        bool deseada = _quiereTransmitir && _mostrarPrevia && _ventanaVisible;
+        if (deseada && !_previaActiva) IniciarPrevia();
+        else if (!deseada && _previaActiva) DetenerPrevia();
+        else if (!deseada && !_previaActiva) MensajePrevia = TextoPreviaInactiva();
     }
 
-    // ====================== Vista previa ======================
+    string TextoPreviaInactiva() =>
+        !_mostrarPrevia ? "Vista previa desactivada" : "Pulsa «Iniciar transmisión» para ver la imagen aquí";
 
     void IniciarPrevia()
     {
         HayImagen = false;
         MensajePrevia = "Conectando con la imagen…";
-        if (!_previa.Iniciar(PuertoLocalObs))
+        if (_previa.Iniciar(PuertoLocalObs))
+        {
+            _previaActiva = true;
+        }
+        else
         {
             MensajePrevia = "Para ver la vista previa instala FFmpeg:\nwinget install Gyan.FFmpeg\ny vuelve a abrir esta app.";
             Anotar("No encuentro FFmpeg: la vista previa no está disponible");
@@ -395,8 +329,9 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     void DetenerPrevia()
     {
         _previa.Detener();
+        _previaActiva = false;
         HayImagen = false;
-        MensajePrevia = "Pulsa «Iniciar transmisión» para ver la imagen aquí";
+        MensajePrevia = TextoPreviaInactiva();
     }
 
     /// <summary>Llega un cuadro decodificado: se dibuja en la ventana (si la ventana va atrasada, se salta).</summary>
@@ -441,31 +376,30 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             "nominal" => "Normal",
             "fair" => "Tibia",
-            "serious" => "Caliente (puede bajar la calidad)",
+            "serious" => "Caliente",
             "critical" => "Crítica",
             _ => e.Termico
         };
         OrientacionTexto = e.Orientacion == "vertical" ? "Vertical" : e.Orientacion == "horizontal" ? "Horizontal" : "—";
+        FormatoTexto = $"{e.Resolucion} · {e.Fps} fps · {e.Mbps} Mbps";
         Mbps = e.Mbps;
-        AplicarEstadoImagen(e);   // enfoque, exposición, balance de blancos y fondo
+        AplicarEstadoImagen(e);   // enfoque, exposición, balance de blancos, fondo y encuadre
 
-        Lentes.Clear();
-        foreach (var l in e.Lentes) Lentes.Add(new OpcionVm { Id = l.Id, Texto = l.Etiqueta, Activa = l.Id == e.Lente });
+        // Las listas de botones solo se tocan si algo cambió (así no parpadean ni gastan)
+        ReconstruirOpciones(Lentes, e.Lentes.Select(l => new OpcionVm { Id = l.Id, Texto = l.Etiqueta, Activa = l.Id == e.Lente }).ToList());
 
-        Resoluciones.Clear();
-        foreach (var r in new[] { "720p", "1080p", "4K" })
+        ReconstruirOpciones(Resoluciones, new[] { "720p", "1080p", "4K" }.Select(r => new OpcionVm
         {
-            bool ok = e.Disponibilidad.Count == 0 || (e.Disponibilidad.TryGetValue(r, out var fs) && fs.Length > 0);
-            Resoluciones.Add(new OpcionVm { Id = r, Texto = r, Activa = r == e.Resolucion, Habilitada = ok });
-        }
+            Id = r, Texto = r, Activa = r == e.Resolucion,
+            Habilitada = e.Disponibilidad.Count == 0 || (e.Disponibilidad.TryGetValue(r, out var fs) && fs.Length > 0)
+        }).ToList());
 
-        FpsOpciones.Clear();
-        foreach (var f in new[] { 24, 30, 60 })
+        ReconstruirOpciones(FpsOpciones, new[] { 24, 30, 60 }.Select(f => new OpcionVm
         {
-            bool ok = e.Disponibilidad.Count == 0 ||
-                      (e.Disponibilidad.TryGetValue(e.Resolucion, out var lista) && lista.Contains(f));
-            FpsOpciones.Add(new OpcionVm { Id = f.ToString(), Texto = f.ToString(), Activa = f == e.Fps, Habilitada = ok });
-        }
+            Id = f.ToString(), Texto = f.ToString(), Activa = f == e.Fps,
+            Habilitada = e.Disponibilidad.Count == 0 ||
+                         (e.Disponibilidad.TryGetValue(e.Resolucion, out var lista) && lista.Contains(f))
+        }).ToList());
 
         _actualizando = false;
         OnPropertyChanged(nameof(TextoFlash));
@@ -477,7 +411,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     void LimpiarEstado()
     {
         _estado = null;
-        ConexionTexto = "—"; BateriaTexto = "—"; TemperaturaTexto = "—"; OrientacionTexto = "—";
+        ConexionTexto = "—"; BateriaTexto = "—"; TemperaturaTexto = "—"; OrientacionTexto = "—"; FormatoTexto = "—";
         Lentes.Clear(); Resoluciones.Clear(); FpsOpciones.Clear();
         OnPropertyChanged(nameof(TextoFlash));
         OnPropertyChanged(nameof(FlashDisponible));
@@ -491,16 +425,15 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             _quiereTransmitir = false;
             CerrarUpstream();
-            DetenerPrevia();
             _ = EnviarAsync(new { cmd = "transmitir", on = false });
         }
         else
         {
             _quiereTransmitir = true;
             _ultimoOn = DateTime.Now;
-            if (_mostrarPrevia) IniciarPrevia();
             _ = EnviarAsync(new { cmd = "transmitir", on = true });
         }
+        ActualizarPrevia();
         OnPropertyChanged(nameof(TextoBotonTransmision));
         OnPropertyChanged(nameof(Transmitiendo));
         CommandManager.InvalidateRequerySuggested();
@@ -546,6 +479,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
                     catch { await Task.Delay(300, ct); }
                 }
                 if (up == null) { Anotar("No pude abrir el video del iPhone"); return; }
+                up.ReceiveBufferSize = 256 * 1024;
                 _upstream = up;
                 Anotar("Video del iPhone conectado");
                 await _relay.ReenviarAsync(up, ct);
@@ -570,13 +504,11 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
     // ====================== Utilidades ======================
 
+    /// <summary>Muestra un aviso en la línea del pie de la ventana (y en la salida de depuración).</summary>
     public void Anotar(string mensaje)
     {
-        _ui.BeginInvoke(() =>
-        {
-            Registro.Add($"{DateTime.Now:HH:mm:ss}  {mensaje}");
-            while (Registro.Count > 200) Registro.RemoveAt(0);
-        });
+        Debug.WriteLine(mensaje);
+        _ui.BeginInvoke(() => UltimoAviso = $"{DateTime.Now:HH:mm}  {mensaje}");
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -594,13 +526,9 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _cts.Cancel();
         _sesion?.Cancel();
         _reloj.Stop();
-        _relojNivel.Stop();
         CerrarUpstream();
-        try { _audioUp?.Dispose(); } catch { }
         _previa.Dispose();
-        _camV.Dispose();
         _control?.Dispose();
         _relay.Dispose();
-        _audio.Dispose();
     }
 }

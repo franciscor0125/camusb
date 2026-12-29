@@ -159,7 +159,7 @@ final class ControlServer {
                 if let m = d["modo"] as? String, let modo = ModoFondo(rawValue: m) { f.modo = modo }
                 if let i = d["intensidad"] as? Double { f.intensidad = min(1, max(0, i)) }
                 if let c = d["color"] as? String, let rgb = ControlServer.colorDesdeHex(c) { f.r = rgb.r; f.g = rgb.g; f.b = rgb.b }
-                if let q = d["calidad"] as? String { f.calidadAlta = (q == "equilibrada") }
+                if let q = d["calidad"] as? String, let calidad = CalidadRecorte(rawValue: q) { f.calidad = calidad }
             }
         case "recorte":
             motor.efectos.cambiar { f in
@@ -238,7 +238,7 @@ final class ControlServer {
             "fondo": [
                 "modo": fd.modo.rawValue, "intensidad": fd.intensidad,
                 "color": String(format: "#%02X%02X%02X", Int((fd.r * 255).rounded()), Int((fd.g * 255).rounded()), Int((fd.b * 255).rounded())),
-                "calidad": fd.calidadAlta ? "equilibrada" : "rapida", "hayImagen": fd.hayImagen
+                "calidad": fd.calidad.rawValue, "hayImagen": fd.hayImagen
             ] as [String: Any],
             "recorte": ["relacion": fd.recorte.rawValue, "x": fd.desplX, "y": fd.desplY] as [String: Any]
         ]

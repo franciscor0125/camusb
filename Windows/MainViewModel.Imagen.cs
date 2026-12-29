@@ -52,6 +52,17 @@ public partial class MainViewModel
         foreach (var (id, texto) in items) col.Add(new OpcionVm { Id = id, Texto = texto, Activa = id == activo });
     }
 
+    /// <summary>Igual que Reconstruir, pero compara también el texto y si el botón está habilitado.</summary>
+    static void ReconstruirOpciones(ObservableCollection<OpcionVm> col, List<OpcionVm> nuevas)
+    {
+        bool igual = col.Count == nuevas.Count &&
+                     col.Zip(nuevas).All(p => p.First.Id == p.Second.Id && p.First.Texto == p.Second.Texto &&
+                                              p.First.Activa == p.Second.Activa && p.First.Habilitada == p.Second.Habilitada);
+        if (igual) return;
+        col.Clear();
+        foreach (var o in nuevas) col.Add(o);
+    }
+
     // ====================== Enfoque ======================
 
     bool _enfoqueManualOk;
@@ -362,7 +373,7 @@ public partial class MainViewModel
         Reconstruir(ModosFondo, new[] { ("ninguno", "Ninguno"), ("desenfoque", "Desenfoque"), ("color", "Color"), ("imagen", "Imagen") }, _fondoModo);
         Reconstruir(ColoresFondo, new[] { ("#00FF00", "Verde"), ("#0000FF", "Azul"), ("#000000", "Negro"), ("#FFFFFF", "Blanco") },
                     f.Color.ToUpperInvariant());
-        Reconstruir(CalidadesFondo, new[] { ("rapida", "Rápida"), ("equilibrada", "Equilibrada") }, f.Calidad);
+        Reconstruir(CalidadesFondo, new[] { ("rapida", "Rápida"), ("equilibrada", "Equilibrada"), ("alta", "Alta") }, f.Calidad);
         OnPropertyChanged(nameof(IntensidadHabilitada));
         OnPropertyChanged(nameof(ColorFondoHabilitado));
         OnPropertyChanged(nameof(EfectoActivo));

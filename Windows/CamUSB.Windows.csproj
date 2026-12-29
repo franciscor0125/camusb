@@ -9,11 +9,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>CamUSB</AssemblyName>
     <RootNamespace>CamUSB</RootNamespace>
-  </PropertyGroup>
 
-  <!-- La cámara virtual (softcam.dll) se mete dentro del .exe si el workflow pudo compilarla -->
-  <ItemGroup Condition="Exists('softcam.dll')">
-    <EmbeddedResource Include="softcam.dll" LogicalName="softcam.dll" />
-  </ItemGroup>
+    <!-- Rendimiento y tamaño -->
+    <InvariantGlobalization>true</InvariantGlobalization>               <!-- no carga datos de idiomas: arranca más rápido -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>         <!-- sin carpetas de idiomas que no se usan -->
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
 
 </Project>

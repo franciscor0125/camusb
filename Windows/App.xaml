@@ -3,38 +3,70 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
     <!-- =====================================================================
-         App.xaml: colores y estilos de toda la app (la misma paleta que el iPhone).
-         Para cambiar un color, edita solo los pinceles de aquí abajo.
+         App.xaml: colores y estilos de toda la app.
+         Para cambiar un color, edita solo los pinceles de la primera sección.
          ===================================================================== -->
     <Application.Resources>
 
-        <!-- Paleta -->
+        <!-- ============ PALETA ============ -->
         <SolidColorBrush x:Key="Acento"       Color="#4CC8FF"/>   <!-- azul: lo activo -->
-        <SolidColorBrush x:Key="AcentoOscuro" Color="#06302B"/>   <!-- texto sobre el azul -->
-        <SolidColorBrush x:Key="Fondo"        Color="#06130F"/>   <!-- fondo de la ventana -->
-        <SolidColorBrush x:Key="Panel"        Color="#0B2A24"/>   <!-- fondo de las tarjetas -->
-        <SolidColorBrush x:Key="Chip"         Color="#14393A"/>   <!-- fondo de los botones normales -->
-        <SolidColorBrush x:Key="Texto"        Color="#EAF8FF"/>
-        <SolidColorBrush x:Key="Texto2"       Color="#96D7FA"/>   <!-- texto secundario -->
-        <SolidColorBrush x:Key="EnVivo"       Color="#FF3B30"/>   <!-- rojo -->
-        <SolidColorBrush x:Key="Ok"           Color="#25D366"/>   <!-- verde -->
+        <SolidColorBrush x:Key="AcentoOscuro" Color="#04282A"/>   <!-- texto que va SOBRE el azul -->
+        <SolidColorBrush x:Key="Fondo"        Color="#06130F"/>
+        <SolidColorBrush x:Key="Panel"        Color="#0E2D27"/>   <!-- fondo de las tarjetas -->
+        <SolidColorBrush x:Key="Chip"         Color="#18423B"/>   <!-- fondo de los botones normales -->
+        <SolidColorBrush x:Key="Borde"        Color="#22554B"/>
+        <SolidColorBrush x:Key="BordeFuerte"  Color="#3C7E73"/>
+        <SolidColorBrush x:Key="Texto"        Color="#F4FCFF"/>   <!-- texto principal (casi blanco) -->
+        <SolidColorBrush x:Key="Texto2"       Color="#B3E1F5"/>   <!-- texto secundario (azul claro, bien legible) -->
+        <SolidColorBrush x:Key="TextoSuave"   Color="#86BBCC"/>   <!-- notas y detalles -->
+        <SolidColorBrush x:Key="EnVivo"       Color="#FF4D42"/>
+        <SolidColorBrush x:Key="Ok"           Color="#2BDB7A"/>
+        <SolidColorBrush x:Key="ChipInfoFondo" Color="#F0071814"/> <!-- fondo casi opaco de las etiquetas de estado -->
+        <SolidColorBrush x:Key="PistaSlider"  Color="#2C5F56"/>
 
-        <!-- Tarjeta: caja con esquinas redondeadas que agrupa controles -->
+        <!-- Degradados -->
+        <LinearGradientBrush x:Key="FondoVentana" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#0A2923" Offset="0"/>
+            <GradientStop Color="#051410" Offset="0.55"/>
+            <GradientStop Color="#030C0A" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="AcentoGradiente" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#5AD2FF" Offset="0"/>
+            <GradientStop Color="#2DE0B8" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="EnVivoGradiente" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#FF5F52" Offset="0"/>
+            <GradientStop Color="#E5352B" Offset="1"/>
+        </LinearGradientBrush>
+
+        <!-- ============ TARJETAS Y ETIQUETAS ============ -->
         <Style x:Key="Tarjeta" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource Panel}"/>
-            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Borde}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="16"/>
             <Setter Property="Padding" Value="16"/>
             <Setter Property="Margin" Value="0,0,0,14"/>
         </Style>
 
-        <!-- Títulos pequeños en mayúsculas ("IPHONE", "VIDEO"...) -->
-        <Style x:Key="Etiqueta" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource Texto2}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+        <!-- Etiqueta de estado (alrededor de la vista previa): fondo casi opaco y texto claro, siempre legible -->
+        <Style x:Key="ChipInfo" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource ChipInfoFondo}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Borde}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Margin" Value="0,0,8,6"/>
         </Style>
 
-        <!-- Botón redondeado normal -->
+        <!-- Títulos pequeños ("VIDEO", "IMAGEN"...) -->
+        <Style x:Key="Etiqueta" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Acento}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+
+        <!-- ============ BOTONES ============ -->
         <Style x:Key="Boton" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource Texto}"/>
             <Setter Property="Background" Value="{StaticResource Chip}"/>
@@ -44,16 +76,16 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="caja" Background="{TemplateBinding Background}"
-                                CornerRadius="16" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="caja" Background="{TemplateBinding Background}" BorderBrush="{StaticResource Borde}"
+                                BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="caja" Property="Opacity" Value="0.85"/>
+                                <Setter TargetName="caja" Property="BorderBrush" Value="{StaticResource Acento}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="caja" Property="Opacity" Value="0.3"/>
+                                <Setter TargetName="caja" Property="Opacity" Value="0.45"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -61,18 +93,177 @@
             </Setter>
         </Style>
 
-        <!-- Botón de opción (lente, resolución, fps): se pinta de azul cuando "Activa" es verdadero -->
+        <!-- Botón de opción (lente, resolución, fps...): se pinta de azul cuando "Activa" es verdadero -->
         <Style x:Key="Opcion" TargetType="Button" BasedOn="{StaticResource Boton}">
-            <Setter Property="Foreground" Value="{StaticResource Texto2}"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Activa}" Value="True">
-                    <Setter Property="Background" Value="{StaticResource Acento}"/>
+                    <Setter Property="Background" Value="{StaticResource AcentoGradiente}"/>
                     <Setter Property="Foreground" Value="{StaticResource AcentoOscuro}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
                 </DataTrigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Pestañas: botones redondeados que saltan de línea si no caben (como los paneles de OBS) -->
+        <!-- Botón grande de iniciar / detener: azul normal, rojo mientras transmite -->
+        <Style x:Key="BotonGrande" TargetType="Button" BasedOn="{StaticResource Boton}">
+            <Setter Property="Background" Value="{StaticResource AcentoGradiente}"/>
+            <Setter Property="Foreground" Value="{StaticResource AcentoOscuro}"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Padding" Value="26,11"/>
+            <Setter Property="Margin" Value="0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Transmitiendo}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource EnVivoGradiente}"/>
+                    <Setter Property="Foreground" Value="White"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- ============ DESLIZADORES ============ -->
+        <Style x:Key="SliderRelleno" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="4" CornerRadius="2" Background="{StaticResource Acento}" VerticalAlignment="Center"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SliderVacio" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="4" CornerRadius="2" Background="{StaticResource PistaSlider}" VerticalAlignment="Center"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SliderPulgar" TargetType="Thumb">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Ellipse x:Name="bola" Fill="{StaticResource Texto}" Stroke="{StaticResource Acento}" StrokeThickness="3"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bola" Property="Fill" Value="{StaticResource Acento}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Slider">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid x:Name="raiz" Background="Transparent">
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SliderRelleno}" Command="Slider.DecreaseLarge"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource SliderPulgar}"/>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SliderVacio}" Command="Slider.IncreaseLarge"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="raiz" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ CASILLAS ============ -->
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource Texto}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="caja" Width="20" Height="20" CornerRadius="6" VerticalAlignment="Center"
+                                    Background="{StaticResource Chip}" BorderBrush="{StaticResource BordeFuerte}" BorderThickness="1">
+                                <Path x:Name="marca" Data="M4,10 L8,14 L16,5" Stroke="{StaticResource AcentoOscuro}" StrokeThickness="2.4"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+                            </Border>
+                            <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="caja" Property="Background" Value="{StaticResource Acento}"/>
+                                <Setter TargetName="caja" Property="BorderBrush" Value="{StaticResource Acento}"/>
+                                <Setter TargetName="marca" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="caja" Property="BorderBrush" Value="{StaticResource Acento}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ BARRA DE DESPLAZAMIENTO (delgada y oscura) ============ -->
+        <Style x:Key="BarraPulgar" TargetType="Thumb">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="barra" CornerRadius="4" Background="#3C7E73" Margin="1,0"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="barra" Property="Background" Value="{StaticResource Acento}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="10"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource SliderVacio}" Opacity="0"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource BarraPulgar}"/>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource SliderVacio}" Opacity="0"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ PESTAÑAS (botones redondeados que saltan de línea si no caben) ============ -->
         <Style x:Key="Pestanas" TargetType="TabControl">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -99,15 +290,17 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="caja" Background="{StaticResource Chip}" CornerRadius="14" Padding="14,7" Margin="0,0,6,6">
+                        <Border x:Name="caja" Background="{StaticResource Chip}" BorderBrush="{StaticResource Borde}" BorderThickness="1"
+                                CornerRadius="13" Padding="13,7" Margin="0,0,6,6">
                             <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="caja" Property="Opacity" Value="0.85"/>
+                                <Setter TargetName="caja" Property="BorderBrush" Value="{StaticResource Acento}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="caja" Property="Background" Value="{StaticResource Acento}"/>
+                                <Setter TargetName="caja" Property="Background" Value="{StaticResource AcentoGradiente}"/>
+                                <Setter TargetName="caja" Property="BorderBrush" Value="{StaticResource Acento}"/>
                                 <Setter Property="Foreground" Value="{StaticResource AcentoOscuro}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
