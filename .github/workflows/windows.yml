@@ -9,9 +9,8 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       # Genera un único CamUSB.exe que ya trae .NET incluido (no hay que instalar nada más).
-      # ReadyToRun: el código sale precompilado, así que la app abre más rápido.
       - name: Publicar app de Windows
-        run: dotnet publish Windows/CamUSB.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -p:DebugType=none -o salida
+        run: dotnet publish Windows/CamUSB.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o salida
       - uses: actions/upload-artifact@v4
         with:
           name: CamUSB-Windows
