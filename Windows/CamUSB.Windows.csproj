@@ -11,7 +11,7 @@
     <RootNamespace>CamUSB</RootNamespace>
 
     <!-- Rendimiento y tamaño -->
-    <InvariantGlobalization>true</InvariantGlobalization>               <!-- no carga datos de idiomas: arranca más rápido -->
+    <InvariantGlobalization>false</InvariantGlobalization>               <!-- no carga datos de idiomas: arranca más rápido -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>         <!-- sin carpetas de idiomas que no se usan -->
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>
