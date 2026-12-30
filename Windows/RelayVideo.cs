@@ -9,8 +9,10 @@ namespace CamUSB;
 /// Hace de "iproxy" integrado: recibe el video H.264 del iPhone y lo reparte a OBS (y a la vista previa).
 /// OBS se conecta a tcp://127.0.0.1:5000 y esta clase le reenvía lo que llega del iPhone.
 ///
-/// Cada cliente tiene su propia cola y su propio hilo de escritura: si uno va lento (por ejemplo,
-/// la vista previa), no frena al resto ni al iPhone. Si la cola de un cliente se llena, se le suelta.
+/// Cada cliente tiene su propia cola corta y su propio hilo de escritura: si uno va lento (por ejemplo,
+/// la vista previa), no frena al resto ni al iPhone, y su retraso nunca crece más de unos cuadros.
+/// Si la cola de un cliente se llena, se tira lo atrasado y se le vuelve a mandar video desde el siguiente
+/// keyframe (así no ve manchas). Lo mismo pasa con un cliente que se conecta a mitad de la transmisión.
 /// </summary>
 public class RelayVideo : IDisposable
 {
@@ -18,9 +20,11 @@ public class RelayVideo : IDisposable
     sealed class Cliente
     {
         public readonly TcpClient Tcp;
-        // Hasta 24 trozos pendientes (aprox. 1 segundo de video): más que eso sería acumular retraso
+        // Solo 8 trozos pendientes (unos cuantos cuadros): más que eso sería acumular retraso
         public readonly Channel<(byte[] Datos, int Largo)> Cola =
-            Channel.CreateBounded<(byte[] Datos, int Largo)>(new BoundedChannelOptions(24) { SingleReader = true, SingleWriter = true });
+            Channel.CreateBounded<(byte[] Datos, int Largo)>(new BoundedChannelOptions(8) { SingleReader = false, SingleWriter = true });
+        // false = todavía no se le manda nada: espera el inicio de un keyframe para empezar con imagen limpia
+        public volatile bool Sincronizado;
         public Cliente(TcpClient tcp) { Tcp = tcp; }
     }
 
@@ -87,16 +91,36 @@ public class RelayVideo : IDisposable
 
             foreach (var c in _clientes)
             {
-                // Cada cliente recibe su propia copia, tomada de un "almacén" de memoria reutilizable
-                var copia = ArrayPool<byte>.Shared.Rent(n);
-                Buffer.BlockCopy(buffer, 0, copia, 0, n);
-                if (!c.Cola.Writer.TryWrite((copia, n)))   // cola llena: el cliente no da abasto
+                int desde = 0;
+                if (!c.Sincronizado)
                 {
+                    // Se espera a que llegue el inicio de un keyframe (SPS) para empezar desde ahí
+                    desde = IndiceSps(buffer, n);
+                    if (desde < 0) continue;
+                    c.Sincronizado = true;
+                }
+                int largo = n - desde;
+                // Cada cliente recibe su propia copia, tomada de un "almacén" de memoria reutilizable
+                var copia = ArrayPool<byte>.Shared.Rent(largo);
+                Buffer.BlockCopy(buffer, desde, copia, 0, largo);
+                if (!c.Cola.Writer.TryWrite((copia, largo)))
+                {
+                    // La cola se llenó: este cliente va atrasado. Se tira lo que tenía pendiente
+                    // y se retoma en el próximo keyframe (como máximo en un segundo).
                     ArrayPool<byte>.Shared.Return(copia);
-                    Quitar(c);
+                    while (c.Cola.Reader.TryRead(out var pendiente)) ArrayPool<byte>.Shared.Return(pendiente.Datos);
+                    c.Sincronizado = false;
                 }
             }
         }
+    }
+
+    /// <summary>Busca el inicio de un SPS (00 00 00 01 67), que marca el comienzo de un keyframe. Devuelve su posición o -1.</summary>
+    static int IndiceSps(byte[] b, int n)
+    {
+        for (int i = 0; i + 4 < n; i++)
+            if (b[i] == 0 && b[i + 1] == 0 && b[i + 2] == 0 && b[i + 3] == 1 && (b[i + 4] & 0x1F) == 7) return i;
+        return -1;
     }
 
     void Quitar(Cliente c)

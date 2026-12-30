@@ -10,10 +10,8 @@
     <AssemblyName>CamUSB</AssemblyName>
     <RootNamespace>CamUSB</RootNamespace>
 
-    <!-- Rendimiento y tamaño -->
-    <InvariantGlobalization>false</InvariantGlobalization>               <!-- no carga datos de idiomas: arranca más rápido -->
+    <!-- Tamaño -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>         <!-- sin carpetas de idiomas que no se usan -->
-    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
 
 </Project>

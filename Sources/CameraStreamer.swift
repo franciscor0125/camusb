@@ -90,6 +90,7 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
     private let startCode = Data([0, 0, 0, 1])
     private let pendientes = ContadorEnvios()   // paquetes aún sin entregar a la red
     private var descartando = false             // true mientras tiramos cuadros por falta de red
+    private var cuadrosDesdeClave = 0           // cuadros enviados desde el último keyframe
 
     /// Punto de enganche de los efectos: recibe cada cuadro y devuelve el cuadro a enviar.
     /// Con el efecto en "ninguno" no hace nada y el camino sigue siendo el más rápido.
@@ -533,20 +534,10 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
 
     private func makeEncoder(w: Int, h: Int) {
         var s: VTCompressionSession?
-        // Primero se intenta el modo de "baja latencia" de Apple (el que usan las videollamadas):
-        // entrega cada cuadro apenas se codifica. Si este iPhone no lo acepta, se usa el modo normal.
-        let bajaLatencia = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl as String: true] as CFDictionary
-        let estadoCreacion = VTCompressionSessionCreate(allocator: nil, width: Int32(w), height: Int32(h),
-            codecType: kCMVideoCodecType_H264, encoderSpecification: bajaLatencia,
+        VTCompressionSessionCreate(allocator: nil, width: Int32(w), height: Int32(h),
+            codecType: kCMVideoCodecType_H264, encoderSpecification: nil,
             imageBufferAttributes: nil, compressedDataAllocator: nil,
             outputCallback: nil, refcon: nil, compressionSessionOut: &s)
-        if estadoCreacion != noErr || s == nil {
-            s = nil
-            VTCompressionSessionCreate(allocator: nil, width: Int32(w), height: Int32(h),
-                codecType: kCMVideoCodecType_H264, encoderSpecification: nil,
-                imageBufferAttributes: nil, compressedDataAllocator: nil,
-                outputCallback: nil, refcon: nil, compressionSessionOut: &s)
-        }
         guard let s = s else { return }
         func set(_ k: CFString, _ v: CFTypeRef) { VTSessionSetProperty(s, key: k, value: v) }
         set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
@@ -595,8 +586,16 @@ final class CameraStreamer: NSObject, ObservableObject, AVCaptureVideoDataOutput
             forceKey = true
         }
         guard let enc = enc else { return }
+        // Un keyframe por segundo, pase lo que pase: quien se conecte a mitad de la transmisión (OBS, la vista previa)
+        // necesita uno para empezar a ver bien; sin él se ven manchas verdes y rosas.
+        cuadrosDesdeClave += 1
+        if cuadrosDesdeClave >= max(cfgFps, 15) { forceKey = true }
         var props: CFDictionary?
-        if forceKey { props = [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary; forceKey = false }
+        if forceKey {
+            props = [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
+            forceKey = false
+            cuadrosDesdeClave = 0
+        }
         VTCompressionSessionEncodeFrame(enc, imageBuffer: px,
             presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(sb),
             duration: .invalid, frameProperties: props, infoFlagsOut: nil) { [weak self] status, _, out in

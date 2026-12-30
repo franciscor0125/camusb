@@ -67,6 +67,13 @@ final class EfectosFondo {
 
     // Cosas de uso interno (solo se tocan desde el hilo de la cámara)
     private let contexto = CIContext(options: [.cacheIntermediates: false])   // no guarda imágenes intermedias: menos memoria
+    // La detección de la persona corre en su propio hilo, sin frenar el video:
+    // cada cuadro usa la máscara más reciente que esté lista (puede ir uno o dos cuadros atrasada).
+    private let colaVision = DispatchQueue(label: "camusb.vision", qos: .userInitiated)
+    private let candadoMascara = NSLock()
+    private var ultimaMascara: CVPixelBuffer?
+    private var mascaraAncho = 0, mascaraAlto = 0   // tamaño del cuadro con el que se calculó
+    private var calculando = false
     private let manejador = VNSequenceRequestHandler()
     private var peticion = VNGeneratePersonSegmentationRequest()
     private var calidadAplicada: CalidadRecorte?
@@ -128,19 +135,16 @@ final class EfectosFondo {
     private func componerFondo(_ frente: CIImage, _ px: CVPixelBuffer, _ c: ConfigFondo) -> CIImage? {
         let ancho = frente.extent.width, alto = frente.extent.height
 
-        // Máscara de la persona
-        if calidadAplicada != c.calidad {
-            peticion = VNGeneratePersonSegmentationRequest()
-            switch c.calidad {
-            case .rapida:      peticion.qualityLevel = .fast
-            case .equilibrada: peticion.qualityLevel = .balanced
-            case .alta:        peticion.qualityLevel = .accurate   // el modelo más preciso de Vision
-            }
-            peticion.outputPixelFormat = kCVPixelFormatType_OneComponent8
-            calidadAplicada = c.calidad
+        // Máscara de la persona: se pide en segundo plano y se usa la más reciente que haya.
+        // Así, aunque el modelo sea lento (calidad Alta), el video no se atrasa.
+        pedirMascara(px, c.calidad)
+        candadoMascara.lock()
+        let bufferGuardado = ultimaMascara
+        let anchoMascara = mascaraAncho, altoMascara = mascaraAlto
+        candadoMascara.unlock()
+        guard let bufferMascara = bufferGuardado, anchoMascara == Int(ancho), altoMascara == Int(alto) else {
+            return nil   // todavía no hay máscara para este tamaño: este cuadro sale sin efecto
         }
-        do { try manejador.perform([peticion], on: px) } catch { return nil }
-        guard let bufferMascara = peticion.results?.first?.pixelBuffer else { return nil }
 
         var mascara = CIImage(cvPixelBuffer: bufferMascara)
         mascara = mascara.transformed(by: CGAffineTransform(scaleX: ancho / mascara.extent.width,
@@ -148,10 +152,6 @@ final class EfectosFondo {
         // Suavizado de bordes para que no se vea "recortado con tijera": menos suavizado cuanto más calidad
         let suavizado: Double = c.calidad == .alta ? 0.8 : (c.calidad == .equilibrada ? 1.5 : 2.0)
         mascara = mascara.clampedToExtent().applyingGaussianBlur(sigma: suavizado).cropped(to: frente.extent)
-        if c.calidad == .alta {
-            // Bordes más definidos: se sube el contraste de la máscara (lo claro más claro, lo oscuro más oscuro)
-            mascara = mascara.applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: 1.6])
-        }
 
         // Fondo nuevo
         let fondo: CIImage
@@ -176,6 +176,37 @@ final class EfectosFondo {
             kCIInputBackgroundImageKey: fondo,
             kCIInputMaskImageKey: mascara
         ])
+    }
+
+    /// Pide a Vision que detecte a la persona en este cuadro (si no está ocupado con otro).
+    private func pedirMascara(_ px: CVPixelBuffer, _ calidad: CalidadRecorte) {
+        candadoMascara.lock()
+        if calculando { candadoMascara.unlock(); return }
+        calculando = true
+        candadoMascara.unlock()
+
+        let ancho = CVPixelBufferGetWidth(px), alto = CVPixelBufferGetHeight(px)
+        colaVision.async { [weak self] in
+            guard let self = self else { return }
+            defer { self.candadoMascara.lock(); self.calculando = false; self.candadoMascara.unlock() }
+
+            if self.calidadAplicada != calidad {
+                self.peticion = VNGeneratePersonSegmentationRequest()
+                switch calidad {
+                case .rapida:      self.peticion.qualityLevel = .fast
+                case .equilibrada: self.peticion.qualityLevel = .balanced
+                case .alta:        self.peticion.qualityLevel = .accurate   // el modelo más preciso de Vision
+                }
+                self.peticion.outputPixelFormat = kCVPixelFormatType_OneComponent8
+                self.calidadAplicada = calidad
+            }
+            do { try self.manejador.perform([self.peticion], on: px) } catch { return }
+            guard let resultado = self.peticion.results?.first?.pixelBuffer else { return }
+            self.candadoMascara.lock()
+            self.ultimaMascara = resultado
+            self.mascaraAncho = ancho; self.mascaraAlto = alto
+            self.candadoMascara.unlock()
+        }
     }
 
     /// Calcula qué parte del cuadro se conserva para lograr la forma pedida (cuadrado, 9:16...).

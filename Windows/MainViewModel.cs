@@ -185,11 +185,15 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _relay.Mensaje += Anotar;
         _previa.Mensaje += Anotar;
         _previa.CuadroListo += AlLlegarCuadro;
-        _previa.Terminado += () => _ui.BeginInvoke(() =>
+        _previa.Terminado += () => _ui.BeginInvoke(async () =>
         {
             _previaActiva = false;
             HayImagen = false;
-            if (_quiereTransmitir && _mostrarPrevia && _ventanaVisible) MensajePrevia = "La vista previa se detuvo";
+            if (!(_quiereTransmitir && _mostrarPrevia && _ventanaVisible)) return;
+            // FFmpeg se cerró solo (por ejemplo, empezó justo a mitad de un cuadro): se vuelve a lanzar en un segundo
+            MensajePrevia = "Reconectando la vista previa…";
+            await Task.Delay(1000);
+            if (_quiereTransmitir && _mostrarPrevia && _ventanaVisible && !_previaActiva) IniciarPrevia();
         });
         _relay.ClientesCambiaron += n => _ui.BeginInvoke(() => ObsTexto = n == 0 ? "ninguno conectado" : $"{n} conexión(es) de video");
     }

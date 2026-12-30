@@ -52,7 +52,7 @@ public class VistaPreviaFfmpeg : IDisposable
             "-loglevel", "error",
             // Lectura con la menor espera posible
             "-fflags", "nobuffer", "-flags", "low_delay", "-probesize", "32", "-analyzeduration", "0",
-            "-threads", "2", "-thread_type", "slice",     // decodificación ligera y sin cola de cuadros
+            // (sin opciones de hilos: FFmpeg elige solo y aprovecha varios núcleos; para la vista previa el retraso no importa)
             "-f", "h264", "-i", $"tcp://127.0.0.1:{puertoRelay}",
             // Primero se descartan cuadros (20 por segundo) y después se reduce y se ajusta con barras negras si hace falta:
             // así se convierten muchos menos cuadros
