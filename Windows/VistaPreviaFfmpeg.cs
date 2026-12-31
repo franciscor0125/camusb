@@ -15,7 +15,21 @@ public class VistaPreviaFfmpeg : IDisposable
     // 768×432 pesa menos de la mitad que 960×540 y para encuadrar se ve igual de bien.
     public const int Ancho = 768;
     public const int Alto = 432;
-    const int FpsVistaPrevia = 20;   // la vista previa no necesita los 30 o 60 cuadros por segundo
+
+    /// <summary>
+    /// Forma de leer el video (0, 1 o 2). Si con una no llega imagen, la app prueba la siguiente sola
+    /// y se queda con la que funcione mientras siga abierta.
+    ///   0 = lectura rápida (la de siempre)
+    ///   1 = lectura "normal" de FFmpeg, sin opciones de baja espera (más tolerante)
+    ///   2 = lectura rápida limitando a 20 cuadros por segundo
+    /// </summary>
+    public int Variante { get; set; }
+    public const int NumeroDeVariantes = 3;
+
+    /// <summary>Archivo donde se guarda lo que dice FFmpeg (para saber qué pasó si la vista previa falla).</summary>
+    public static string RutaLog => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CamUSB", "vista-previa.log");
+    static readonly object _cerrojoLog = new();
 
     Process? _proceso;
     CancellationTokenSource? _cts;
@@ -47,20 +61,23 @@ public class VistaPreviaFfmpeg : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        foreach (var a in new[]
+        string filtro = $"scale={Ancho}:{Alto}:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad={Ancho}:{Alto}:(ow-iw)/2:(oh-ih)/2";
+        var args = new List<string> { "-loglevel", "warning" };
+        switch (Variante % NumeroDeVariantes)
         {
-            "-loglevel", "error",
-            // Lectura con la menor espera posible
-            "-fflags", "nobuffer", "-flags", "low_delay", "-probesize", "32", "-analyzeduration", "0",
-            // (sin opciones de hilos: FFmpeg elige solo y aprovecha varios núcleos; para la vista previa el retraso no importa)
-            "-f", "h264", "-i", $"tcp://127.0.0.1:{puertoRelay}",
-            // Primero se descartan cuadros (20 por segundo) y después se reduce y se ajusta con barras negras si hace falta:
-            // así se convierten muchos menos cuadros
-            "-vf", $"fps={FpsVistaPrevia},scale={Ancho}:{Alto}:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad={Ancho}:{Alto}:(ow-iw)/2:(oh-ih)/2",
-            "-pix_fmt", "bgr24",
-            "-fps_mode", "passthrough",          // un cuadro entra, un cuadro sale (sin repetir ni saltar)
-            "-f", "rawvideo", "pipe:1"
-        }) psi.ArgumentList.Add(a);
+            case 1:   // lectura "normal": FFmpeg analiza un poco el video antes de empezar
+                args.AddRange(new[] { "-probesize", "1000000", "-analyzeduration", "1000000" });
+                break;
+            default:  // lectura rápida
+                args.AddRange(new[] { "-fflags", "nobuffer", "-flags", "low_delay", "-probesize", "32", "-analyzeduration", "0" });
+                break;
+        }
+        args.AddRange(new[] { "-f", "h264", "-i", $"tcp://127.0.0.1:{puertoRelay}" });
+        if (Variante % NumeroDeVariantes == 2) filtro = $"fps=20,{filtro}";   // solo 20 cuadros por segundo
+        args.AddRange(new[] { "-vf", filtro, "-pix_fmt", "bgr24", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1" });
+        GuardarLog($"=== Inicio (variante {Variante % NumeroDeVariantes}): ffmpeg {string.Join(' ', args)}");
+        foreach (var a in args)
+        psi.ArgumentList.Add(a);
 
         try { _proceso = Process.Start(psi); }
         catch (Win32Exception) { return false; }   // FFmpeg no está instalado
@@ -71,7 +88,11 @@ public class VistaPreviaFfmpeg : IDisposable
         var p = _proceso;
         p.ErrorDataReceived += (_, e) =>
         {
-            if (!string.IsNullOrWhiteSpace(e.Data)) Mensaje?.Invoke("ffmpeg: " + e.Data);
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            GuardarLog(e.Data);
+            // En el aviso del pie solo salen los errores de verdad (los demás quedan en el archivo de registro)
+            if (e.Data.Contains("rror", StringComparison.OrdinalIgnoreCase) || e.Data.Contains("Invalid", StringComparison.OrdinalIgnoreCase))
+                Mensaje?.Invoke("ffmpeg: " + e.Data);
         };
         p.BeginErrorReadLine();
 
@@ -91,6 +112,21 @@ public class VistaPreviaFfmpeg : IDisposable
             finally { if (!ct.IsCancellationRequested) Terminado?.Invoke(); }
         });
         return true;
+    }
+
+    static void GuardarLog(string linea)
+    {
+        try
+        {
+            lock (_cerrojoLog)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(RutaLog)!);
+                // El archivo no crece sin límite: si pasa de 200 KB, se empieza de nuevo
+                if (File.Exists(RutaLog) && new FileInfo(RutaLog).Length > 200_000) File.Delete(RutaLog);
+                File.AppendAllText(RutaLog, $"[{DateTime.Now:HH:mm:ss}] {linea}\n");
+            }
+        }
+        catch { /* el registro es opcional */ }
     }
 
     public void Detener()

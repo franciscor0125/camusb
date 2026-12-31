@@ -231,7 +231,8 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             // Si el video llega pero la vista previa no muestra nada en 6 segundos, se reinicia FFmpeg
             if (_previaActiva && !_hayImagen && _hayVideoEntrante && (DateTime.Now - _inicioPrevia).TotalSeconds > 6)
             {
-                Anotar("La vista previa no recibía imagen: reiniciando FFmpeg");
+                _previa.Variante = (_previa.Variante + 1) % VistaPreviaFfmpeg.NumeroDeVariantes;
+                Anotar($"La vista previa no recibía imagen: pruebo otra forma de leer el video (modo {_previa.Variante + 1} de {VistaPreviaFfmpeg.NumeroDeVariantes})");
                 DetenerPrevia();
                 IniciarPrevia();
             }
@@ -359,7 +360,11 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             VistaPrevia.WritePixels(new Int32Rect(0, 0, VistaPreviaFfmpeg.Ancho, VistaPreviaFfmpeg.Alto),
                                     _bufferUi, VistaPreviaFfmpeg.Ancho * 3, 0);
-            if (!_hayImagen) HayImagen = true;
+            if (!_hayImagen)
+            {
+                HayImagen = true;
+                Anotar($"Vista previa lista (modo {_previa.Variante + 1})");
+            }
             Interlocked.Exchange(ref _pintando, 0);
         });
     }
