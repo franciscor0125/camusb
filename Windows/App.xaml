@@ -285,14 +285,17 @@
         </Style>
 
         <Style x:Key="Pestana" TargetType="TabItem">
-            <Setter Property="Foreground" Value="{StaticResource Texto2}"/>
+            <!-- Este color lo hereda TODO el contenido de la pestaña: tiene que ser el de texto normal.
+                 El color del rótulo (azul oscuro cuando está elegida) se pone solo al rótulo, más abajo. -->
+            <Setter Property="Foreground" Value="{StaticResource Texto}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
                         <Border x:Name="caja" Background="{StaticResource Chip}" BorderBrush="{StaticResource Borde}" BorderThickness="1"
                                 CornerRadius="13" Padding="13,7" Margin="0,0,6,6">
-                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <ContentPresenter x:Name="rotulo" ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextElement.Foreground="{StaticResource Texto2}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -301,7 +304,7 @@
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="caja" Property="Background" Value="{StaticResource AcentoGradiente}"/>
                                 <Setter TargetName="caja" Property="BorderBrush" Value="{StaticResource Acento}"/>
-                                <Setter Property="Foreground" Value="{StaticResource AcentoOscuro}"/>
+                                <Setter TargetName="rotulo" Property="TextElement.Foreground" Value="{StaticResource AcentoOscuro}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

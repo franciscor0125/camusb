@@ -54,6 +54,8 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
     readonly byte[] _bufferUi = new byte[VistaPreviaFfmpeg.Ancho * VistaPreviaFfmpeg.Alto * 3];
     int _pintando;                                   // 1 mientras la ventana dibuja un cuadro
     bool _previaActiva;                              // FFmpeg de la vista previa está corriendo
+    DateTime _inicioPrevia;                          // cuándo se lanzó FFmpeg (para reintentar si no llega imagen)
+    bool _hayVideoEntrante;                          // están llegando datos de video del iPhone
     readonly List<DispositivoUsb> _vistos = new();   // iPhones conectados por USB
     DispositivoUsb? _dispositivo;                    // el que estamos usando
     CancellationTokenSource? _sesion;                // vive mientras usemos ese iPhone
@@ -223,7 +225,16 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
             long total = Interlocked.Read(ref _relay.BytesTotales);
             double mbps = (total - _bytesAnteriores) * 8 / 1_000_000.0;
             _bytesAnteriores = total;
-            VideoTexto = mbps > 0.05 ? $"Recibiendo {mbps:0.0} Mbps" : "Sin video";
+            _hayVideoEntrante = mbps > 0.05;
+            VideoTexto = _hayVideoEntrante ? $"Recibiendo {mbps:0.0} Mbps" : "Sin video";
+
+            // Si el video llega pero la vista previa no muestra nada en 6 segundos, se reinicia FFmpeg
+            if (_previaActiva && !_hayImagen && _hayVideoEntrante && (DateTime.Now - _inicioPrevia).TotalSeconds > 6)
+            {
+                Anotar("La vista previa no recibía imagen: reiniciando FFmpeg");
+                DetenerPrevia();
+                IniciarPrevia();
+            }
         };
         _reloj.Start();
     }
@@ -322,6 +333,7 @@ public partial class MainViewModel : INotifyPropertyChanged, IDisposable
         if (_previa.Iniciar(PuertoLocalObs))
         {
             _previaActiva = true;
+            _inicioPrevia = DateTime.Now;
         }
         else
         {

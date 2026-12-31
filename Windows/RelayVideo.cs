@@ -9,9 +9,9 @@ namespace CamUSB;
 /// Hace de "iproxy" integrado: recibe el video H.264 del iPhone y lo reparte a OBS (y a la vista previa).
 /// OBS se conecta a tcp://127.0.0.1:5000 y esta clase le reenvía lo que llega del iPhone.
 ///
-/// Cada cliente tiene su propia cola corta y su propio hilo de escritura: si uno va lento (por ejemplo,
-/// la vista previa), no frena al resto ni al iPhone, y su retraso nunca crece más de unos cuadros.
-/// Si la cola de un cliente se llena, se tira lo atrasado y se le vuelve a mandar video desde el siguiente
+/// Cada cliente tiene su propia cola y su propio hilo de escritura: si uno va lento (por ejemplo,
+/// la vista previa), no frena al resto ni al iPhone, y su retraso nunca pasa de medio segundo aprox.
+/// Si a un cliente se le acumula demasiado video, se tira lo atrasado y se le vuelve a mandar desde el siguiente
 /// keyframe (así no ve manchas). Lo mismo pasa con un cliente que se conecta a mitad de la transmisión.
 /// </summary>
 public class RelayVideo : IDisposable
@@ -20,13 +20,17 @@ public class RelayVideo : IDisposable
     sealed class Cliente
     {
         public readonly TcpClient Tcp;
-        // Solo 8 trozos pendientes (unos cuantos cuadros): más que eso sería acumular retraso
         public readonly Channel<(byte[] Datos, int Largo)> Cola =
-            Channel.CreateBounded<(byte[] Datos, int Largo)>(new BoundedChannelOptions(8) { SingleReader = false, SingleWriter = true });
+            Channel.CreateUnbounded<(byte[] Datos, int Largo)>(new UnboundedChannelOptions { SingleReader = false, SingleWriter = true });
+        public long Pendiente;   // bytes que aún no se le han mandado a este cliente
         // false = todavía no se le manda nada: espera el inicio de un keyframe para empezar con imagen limpia
         public volatile bool Sincronizado;
         public Cliente(TcpClient tcp) { Tcp = tcp; }
     }
+
+    // Máximo de video pendiente por cliente (unos 800 KB: del orden de medio segundo de video).
+    // Se mide en bytes y no en trozos porque un keyframe puede pesar cientos de KB y llegar en muchos trozos.
+    const long LimiteBytesPendientes = 800_000;
 
     TcpListener? _servidor;
     readonly object _cerrojo = new();
@@ -71,7 +75,11 @@ public class RelayVideo : IDisposable
             await foreach (var (datos, largo) in c.Cola.Reader.ReadAllAsync())
             {
                 try { await flujo.WriteAsync(datos.AsMemory(0, largo)); }
-                finally { ArrayPool<byte>.Shared.Return(datos); }
+                finally
+                {
+                    Interlocked.Add(ref c.Pendiente, -largo);
+                    ArrayPool<byte>.Shared.Return(datos);
+                }
             }
         }
         catch { /* el cliente se fue */ }
@@ -91,6 +99,18 @@ public class RelayVideo : IDisposable
 
             foreach (var c in _clientes)
             {
+                // Si a este cliente se le acumuló demasiado video sin entregar, va atrasado: se tira lo pendiente
+                // y se retoma en el próximo keyframe (como máximo en un segundo).
+                if (Interlocked.Read(ref c.Pendiente) > LimiteBytesPendientes)
+                {
+                    while (c.Cola.Reader.TryRead(out var viejo))
+                    {
+                        Interlocked.Add(ref c.Pendiente, -viejo.Largo);
+                        ArrayPool<byte>.Shared.Return(viejo.Datos);
+                    }
+                    c.Sincronizado = false;
+                }
+
                 int desde = 0;
                 if (!c.Sincronizado)
                 {
@@ -99,18 +119,13 @@ public class RelayVideo : IDisposable
                     if (desde < 0) continue;
                     c.Sincronizado = true;
                 }
+
                 int largo = n - desde;
                 // Cada cliente recibe su propia copia, tomada de un "almacén" de memoria reutilizable
                 var copia = ArrayPool<byte>.Shared.Rent(largo);
                 Buffer.BlockCopy(buffer, desde, copia, 0, largo);
-                if (!c.Cola.Writer.TryWrite((copia, largo)))
-                {
-                    // La cola se llenó: este cliente va atrasado. Se tira lo que tenía pendiente
-                    // y se retoma en el próximo keyframe (como máximo en un segundo).
-                    ArrayPool<byte>.Shared.Return(copia);
-                    while (c.Cola.Reader.TryRead(out var pendiente)) ArrayPool<byte>.Shared.Return(pendiente.Datos);
-                    c.Sincronizado = false;
-                }
+                Interlocked.Add(ref c.Pendiente, largo);
+                c.Cola.Writer.TryWrite((copia, largo));
             }
         }
     }
